@@ -1,0 +1,294 @@
+@import "tailwindcss";
+
+/* ──────────────────────────────────────────────────────────────
+   ProofLoop Studio design tokens
+   Ink: warm graphite surfaces. Paper: bone-white type.
+   Brass: the instrument accent (selection, actions, focus).
+   Verdigris = proved, Vermilion = falsified, Iris = decomposed.
+   ────────────────────────────────────────────────────────────── */
+@theme {
+  --color-ink-950: #0b0c0e;
+  --color-ink-925: #0e0f12;
+  --color-ink-900: #111216;
+  --color-ink-875: #14161a;
+  --color-ink-850: #171a1f;
+  --color-ink-800: #1c1f25;
+  --color-ink-750: #22262d;
+
+  --color-rule: #24272e;
+  --color-rule-strong: #30343c;
+
+  --color-paper: #ebe5d8;
+  --color-paper-dim: #b3ad9f;
+  --color-paper-mute: #7d786d;
+  --color-paper-faint: #4f4c46;
+
+  --color-brass: #d6a85a;
+  --color-brass-bright: #e9c27e;
+  --color-brass-deep: #8f6c30;
+
+  --color-verdigris: #6fbfa3;
+  --color-vermilion: #e46a4c;
+  --color-iris: #a99cf2;
+  --color-glacier: #8db9e0;
+
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-display: "Instrument Serif", "Newsreader", Georgia, serif;
+
+  --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
+  --animate-scan: scan 1.6s linear infinite;
+  --animate-flow: flow 1.2s linear infinite;
+
+  @keyframes pulse-soft {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes scan {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(400%);
+    }
+  }
+  @keyframes flow {
+    from {
+      background-position: 0 0;
+    }
+    to {
+      background-position: 0 12px;
+    }
+  }
+}
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2b2f37 transparent;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    background-color: var(--color-ink-950);
+    color: var(--color-paper);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-brass) 32%, transparent);
+    color: var(--color-paper);
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--color-brass);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Small-caps instrument label */
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-paper-mute);
+  }
+
+  /* Graph-paper field behind the work area */
+  .graph-field {
+    background-color: var(--color-ink-950);
+    background-image:
+      radial-gradient(circle at 1px 1px, rgb(235 229 216 / 0.055) 1px, transparent 0);
+    background-size: 18px 18px;
+  }
+
+  /* Fine film grain over the whole instrument */
+  .grain::after {
+    content: "";
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    opacity: 0.045;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Crop marks on a framed specimen */
+  .crop-marks {
+    position: relative;
+  }
+  .crop-marks::before,
+  .crop-marks::after {
+    content: "";
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    pointer-events: none;
+    border-color: var(--color-paper-faint);
+  }
+  .crop-marks::before {
+    top: -1px;
+    left: -1px;
+    border-top: 1px solid;
+    border-left: 1px solid;
+  }
+  .crop-marks::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 1px solid;
+    border-right: 1px solid;
+  }
+
+  /* Code layers: textarea and highlighted mirror must match exactly */
+  .code-layer {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 22px;
+    letter-spacing: 0;
+    tab-size: 2;
+    white-space: pre;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+  .code-input {
+    color: transparent;
+    caret-color: var(--color-brass-bright);
+    -webkit-text-fill-color: transparent;
+  }
+  .code-input::selection {
+    background: color-mix(in oklab, var(--color-brass) 28%, transparent);
+    -webkit-text-fill-color: transparent;
+  }
+
+  .tok-comment { color: #6f6a60; font-style: italic; }
+  .tok-decl { color: var(--color-brass); }
+  .tok-tactic { color: var(--color-glacier); }
+  .tok-type { color: var(--color-verdigris); }
+  .tok-num { color: #e39d73; }
+  .tok-str { color: #b9c98d; }
+  .tok-sym { color: var(--color-iris); }
+  .tok-hole {
+    color: var(--color-vermilion);
+    text-decoration: underline wavy color-mix(in oklab, var(--color-vermilion) 70%, transparent);
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+  }
+
+  /* Instrument range slider */
+  .dial {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 18px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .dial::-webkit-slider-runnable-track {
+    height: 2px;
+    background:
+      linear-gradient(to right, var(--dial-color, var(--color-brass)) var(--fill, 50%), var(--color-rule-strong) var(--fill, 50%));
+    border-radius: 2px;
+  }
+  .dial::-moz-range-track {
+    height: 2px;
+    background: var(--color-rule-strong);
+    border-radius: 2px;
+  }
+  .dial::-moz-range-progress {
+    height: 2px;
+    background: var(--dial-color, var(--color-brass));
+  }
+  .dial::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    margin-top: -6px;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: var(--color-ink-950);
+    border: 1.5px solid var(--dial-color, var(--color-brass));
+    box-shadow: 0 0 0 3px var(--color-ink-900);
+  }
+  .dial::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--color-ink-950);
+    border: 1.5px solid var(--dial-color, var(--color-brass));
+  }
+
+  /* Flowing dashes on an active pipeline rail */
+  .rail-flow {
+    background-image: linear-gradient(
+      to bottom,
+      var(--color-brass) 0 6px,
+      transparent 6px 12px
+    );
+    background-size: 1px 12px;
+    animation: var(--animate-flow);
+  }
+
+  /* Hide native scrollbars on horizontal strips */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  select.instrument-select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23d6a85a' stroke-width='1.2'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    padding-right: 28px;
+  }
+  select.instrument-select option {
+    background: var(--color-ink-900);
+    color: var(--color-paper);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

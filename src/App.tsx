@@ -1,0 +1,98 @@
+import { useState } from "react";
+import { TopBar } from "./components/TopBar";
+import { LedgerSidebar } from "./components/LedgerSidebar";
+import { CodeEditorPane } from "./components/CodeEditorPane";
+import { UnderstandingMirrorPane } from "./components/UnderstandingMirrorPane";
+import { LoopTimelineBar } from "./components/LoopTimelineBar";
+import { NewLoopModal } from "./components/NewLoopModal";
+import { ProofReelModal } from "./components/ProofReelModal";
+import { useWorkspaceStore } from "./hooks/useWorkspaceStore";
+
+export function App() {
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [reelModalOpen, setReelModalOpen] = useState(false);
+  const store = useWorkspaceStore();
+
+  const activeStep =
+    store.steps[store.activeStepIdx] ?? store.steps[0] ?? null;
+
+  const handleStepNext = () => {
+    if (store.steps.length === 0) {
+      void store.runLoop();
+      return;
+    }
+    store.setActiveStepIdx((store.activeStepIdx + 1) % store.steps.length);
+  };
+
+  return (
+    <div className="grain flex h-screen flex-col overflow-hidden bg-ink-950 text-paper">
+      <TopBar
+        workspaces={store.workspaces}
+        activeWorkspace={store.activeWorkspace}
+        latestRun={store.latestRun}
+        isRunning={store.isRunning}
+        isConvexConnected={store.isConvexConnected}
+        onSelectWorkspace={store.selectWorkspace}
+        onRunLoop={() => void store.runLoop()}
+        onAutoRepair={() => void store.autoRepairLean()}
+        onStepNext={handleStepNext}
+        onOpenNewModal={() => setNewModalOpen(true)}
+        onOpenReelModal={() => setReelModalOpen(true)}
+      />
+
+      <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[300px_minmax(0,1fr)_388px] lg:overflow-hidden">
+        <LedgerSidebar
+          claims={store.claims}
+          obstructions={store.obstructions}
+          onTestIdea={(idea) => void store.runLoop(idea)}
+          onAddObstruction={store.addObstruction}
+        />
+
+        <CodeEditorPane
+          leanCode={store.activeWorkspace.leanCode}
+          falsifierCode={store.activeWorkspace.falsifierCode}
+          loopConfig={store.activeWorkspace.loopConfig}
+          leanAudit={store.leanAudit}
+          isRunning={store.isRunning}
+          onChangeLeanCode={store.updateLeanCode}
+          onChangeFalsifierCode={store.updateFalsifierCode}
+          onUpdateLoopConfig={store.updateLoopConfig}
+          onFlowMathSubmit={(prompt) => void store.applyFlowMathPrompt(prompt)}
+        />
+
+        <UnderstandingMirrorPane
+          workspace={store.activeWorkspace}
+          activeStep={activeStep}
+          leanAudit={store.leanAudit}
+          isRunning={store.isRunning}
+          onCompileClockLock={(m, r, k) => void store.compileClockLock(m, r, k)}
+        />
+      </main>
+
+      <LoopTimelineBar
+        steps={store.steps}
+        activeStepIdx={store.activeStepIdx}
+        onSelectStep={store.setActiveStepIdx}
+      />
+
+      <NewLoopModal
+        open={newModalOpen}
+        onClose={() => setNewModalOpen(false)}
+        onCreate={store.createCustomWorkspace}
+      />
+
+      <ProofReelModal
+        open={reelModalOpen}
+        onClose={() => setReelModalOpen(false)}
+        data={{
+          workspace: store.activeWorkspace,
+          steps: store.steps,
+          obstructions: store.obstructions,
+          leanAudit: store.leanAudit,
+        }}
+      />
+    </div>
+  );
+}
+
+export default App;
