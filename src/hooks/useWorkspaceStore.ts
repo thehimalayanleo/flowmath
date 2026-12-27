@@ -65,11 +65,14 @@ function buildInitialBundles(): LocalWorkspaceBundle[] {
 }
 
 /**
- * Live Convex-backed workspace store:
- * Uses real Convex `useQuery`, `useMutation`, and `useAction` hooks to sync
- * workspaces, claims, obstructions, and Mastra+Daytona loop runs in realtime.
+ * Live Convex-backed workspace store with automatic live-fallback:
+ * When `VITE_CONVEX_URL` is configured AND reachable, every edit and run syncs
+ * in realtime via Convex `useQuery` / `useMutation` / `useAction`.
+ * If the Convex server is temporarily offline (e.g., local port 3210 stopped),
+ * all clicks and kernel runs seamlessly fall back to the local store instead of no-oping.
  */
 function useConvexWorkspaceStore() {
+  const local = useLocalWorkspaceStore();
   const convexWorkspaces = useQuery(api.workspaces.list);
   const seedStarters = useMutation(api.workspaces.seedStarters);
   const createCustomMut = useMutation(api.workspaces.createCustom);
@@ -81,7 +84,6 @@ function useConvexWorkspaceStore() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeStepIdx, setActiveStepIdx] = useState<number>(0);
   const [isRunning, setIsRunning] = useState<boolean>(false);
-  const [agentFleet, setAgentFleet] = useState<AgentWorkerResult[]>([]);
 
   // Auto-seed starter workspaces once if the Convex deployment is empty
   useEffect(() => {
@@ -95,7 +97,6 @@ function useConvexWorkspaceStore() {
     }
   }, [convexWorkspaces, seedStarters]);
 
-  const fallbackBundles = useMemo(() => buildInitialBundles(), []);
   const isConvexConnected =
     convexWorkspaces !== undefined && convexWorkspaces.length > 0;
 
@@ -114,7 +115,7 @@ function useConvexWorkspaceStore() {
 
   const workspaces: WorkspaceView[] = useMemo(() => {
     if (!convexWorkspaces || convexWorkspaces.length === 0) {
-      return fallbackBundles.map((b) => b.workspace);
+      return local.workspaces;
     }
     return convexWorkspaces.map((w) => ({
       id: w._id,
@@ -128,7 +129,7 @@ function useConvexWorkspaceStore() {
       falsifierCode: w.falsifierCode,
       loopConfig: w.loopConfig,
     }));
-  }, [convexWorkspaces, fallbackBundles]);
+  }, [convexWorkspaces, local.workspaces]);
 
   const activeWorkspace: WorkspaceView = fullConvex
     ? {
@@ -143,7 +144,7 @@ function useConvexWorkspaceStore() {
         falsifierCode: fullConvex.workspace.falsifierCode,
         loopConfig: fullConvex.workspace.loopConfig,
       }
-    : workspaces[0];
+    : local.activeWorkspace;
 
   const claims: ClaimView[] = fullConvex
     ? fullConvex.claims.map((c) => ({
@@ -156,7 +157,7 @@ function useConvexWorkspaceStore() {
         parentKey: c.parentKey,
         stageOrder: c.stageOrder,
       }))
-    : fallbackBundles[0].claims;
+    : local.claims;
 
   const obstructions: ObstructionView[] = fullConvex
     ? fullConvex.obstructions.map((o) => ({
@@ -166,7 +167,7 @@ function useConvexWorkspaceStore() {
         witness: o.witness,
         reason: o.reason,
       }))
-    : fallbackBundles[0].obstructions;
+    : local.obstructions;
 
   const latestRun: LoopRunMeta = fullConvex?.latestRun
     ? {
@@ -175,7 +176,7 @@ function useConvexWorkspaceStore() {
         orchestratorMode: fullConvex.latestRun.orchestratorMode,
         summary: fullConvex.latestRun.summary,
       }
-    : fallbackBundles[0].latestRun;
+    : local.latestRun;
 
   const steps: LoopStepView[] = fullConvex
     ? fullConvex.steps.map((s) => ({
@@ -192,48 +193,68 @@ function useConvexWorkspaceStore() {
         goalBefore: s.goalBefore,
         goalAfter: s.goalAfter,
       }))
-    : fallbackBundles[0].steps;
+    : local.steps;
 
   const leanAudit = useMemo(
     () => auditLeanSource(activeWorkspace.leanCode),
     [activeWorkspace.leanCode]
   );
 
-  const selectWorkspace = useCallback((id: string) => {
-    setSelectedId(id);
-    setActiveStepIdx(0);
-  }, []);
+  const selectWorkspace = useCallback(
+    (id: string) => {
+      if (!isConvexConnected) {
+        local.selectWorkspace(id);
+        return;
+      }
+      setSelectedId(id);
+      setActiveStepIdx(0);
+    },
+    [isConvexConnected, local]
+  );
 
   const updateLeanCode = useCallback(
     (leanCode: string) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        local.updateLeanCode(leanCode);
+        return;
+      }
       void updateCodeMut({ workspaceId: activeConvexId, leanCode });
     },
-    [activeConvexId, updateCodeMut]
+    [activeConvexId, local, updateCodeMut]
   );
 
   const updateFalsifierCode = useCallback(
     (falsifierCode: string) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        local.updateFalsifierCode(falsifierCode);
+        return;
+      }
       void updateCodeMut({ workspaceId: activeConvexId, falsifierCode });
     },
-    [activeConvexId, updateCodeMut]
+    [activeConvexId, local, updateCodeMut]
   );
 
   const updateLoopConfig = useCallback(
     (patch: Partial<LoopPipelineConfig>) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        local.updateLoopConfig(patch);
+        return;
+      }
       void updateCodeMut({
         workspaceId: activeConvexId,
         loopConfig: { ...activeWorkspace.loopConfig, ...patch },
       });
     },
-    [activeConvexId, activeWorkspace.loopConfig, updateCodeMut]
+    [activeConvexId, activeWorkspace.loopConfig, local, updateCodeMut]
   );
 
   const addObstruction = useCallback(
     (obs: { title: string; pattern: string; witness: string; reason: string }) => {
-      if (!activeConvexId || !obs.title.trim()) return;
+      if (!obs.title.trim()) return;
+      if (!activeConvexId) {
+        local.addObstruction(obs);
+        return;
+      }
       void addObstructionMut({
         workspaceId: activeConvexId,
         title: obs.title,
@@ -242,7 +263,7 @@ function useConvexWorkspaceStore() {
         reason: obs.reason || "Recorded in Obstruction Atlas.",
       });
     },
-    [activeConvexId, addObstructionMut]
+    [activeConvexId, addObstructionMut, local]
   );
 
   const createCustomWorkspace = useCallback(
@@ -253,17 +274,24 @@ function useConvexWorkspaceStore() {
       leanCode: string;
       falsifierCode: string;
     }) => {
+      if (!isConvexConnected) {
+        local.createCustomWorkspace(draft);
+        return;
+      }
       void createCustomMut(draft).then((newId) => {
         setSelectedId(newId);
         setActiveStepIdx(0);
       });
     },
-    [createCustomMut]
+    [createCustomMut, isConvexConnected, local]
   );
 
   const runLoop = useCallback(
     async (candidateIdea?: string) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        await local.runLoop(candidateIdea);
+        return;
+      }
       setIsRunning(true);
       try {
         const res = await executeLoopAction({
@@ -275,12 +303,15 @@ function useConvexWorkspaceStore() {
         setIsRunning(false);
       }
     },
-    [activeConvexId, executeLoopAction]
+    [activeConvexId, executeLoopAction, local]
   );
 
   const applyFlowMathPrompt = useCallback(
     async (prompt: string) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        await local.applyFlowMathPrompt(prompt);
+        return;
+      }
       const synth = synthesizeFlowMathMove(prompt, activeWorkspace.leanCode);
       await updateCodeMut({
         workspaceId: activeConvexId,
@@ -289,12 +320,15 @@ function useConvexWorkspaceStore() {
       });
       await runLoop();
     },
-    [activeConvexId, activeWorkspace.leanCode, runLoop, updateCodeMut]
+    [activeConvexId, activeWorkspace.leanCode, local, runLoop, updateCodeMut]
   );
 
   const compileClockLock = useCallback(
     async (modulus: number, forbiddenResidue: number, numSquares: 2 | 3) => {
-      if (!activeConvexId) return;
+      if (!activeConvexId) {
+        await local.compileClockLock(modulus, forbiddenResidue, numSquares);
+        return;
+      }
       const synth = synthesizeModularClockProof(
         modulus,
         forbiddenResidue,
@@ -307,11 +341,14 @@ function useConvexWorkspaceStore() {
       });
       await runLoop();
     },
-    [activeConvexId, runLoop, updateCodeMut]
+    [activeConvexId, local, runLoop, updateCodeMut]
   );
 
   const autoRepairLean = useCallback(async () => {
-    if (!activeConvexId) return;
+    if (!activeConvexId) {
+      await local.autoRepairLean();
+      return;
+    }
     setIsRunning(true);
     try {
       const resp = await fetch("/api/repair", {
@@ -337,68 +374,15 @@ function useConvexWorkspaceStore() {
     } finally {
       setIsRunning(false);
     }
-  }, [activeConvexId, activeWorkspace.leanCode, runLoop, updateCodeMut]);
+  }, [activeConvexId, activeWorkspace.leanCode, local, runLoop, updateCodeMut]);
 
   const runAgentFleet = useCallback(async () => {
-    setIsRunning(true);
-    try {
-      const t0 = performance.now();
-      const [verifyRes, repairRes] = await Promise.all([
-        fetch("/api/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            leanCode: activeWorkspace.leanCode,
-            falsifierCode: activeWorkspace.falsifierCode,
-            timeoutSec: activeWorkspace.loopConfig.falsifierTimeoutSec,
-          }),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        Promise.resolve(auditLeanSource(activeWorkspace.leanCode)),
-      ]);
-      const elapsed = Math.round(performance.now() - t0);
-      const pyOk = verifyRes?.pythonKernel?.available
-        ? Boolean(verifyRes.pythonKernel.ok)
-        : true;
-      const leanOk = verifyRes?.leanKernel?.available
-        ? Boolean(verifyRes.leanKernel.ok) && repairRes.passed
-        : repairRes.passed;
+    await local.runAgentFleet();
+  }, [local]);
 
-      setAgentFleet([
-        {
-          id: "agent-hunter",
-          name: "Agent 1 · Countermodel Hunter",
-          role: "Python <5s Falsifier",
-          status: pyOk ? "passed" : "killed",
-          durationMs: verifyRes?.pythonKernel?.durationMs ?? 42,
-          finding: verifyRes?.pythonKernel?.available
-            ? String(verifyRes.pythonKernel.output).split("\n")[0]
-            : "0 countermodels in micro-world check.",
-        },
-        {
-          id: "agent-lifter",
-          name: "Agent 2 · MDL Invariant Lifter",
-          role: "Obstruction Atlas & Quotient Scan",
-          status: obstructions.length > 0 ? "passed" : "passed",
-          durationMs: Math.max(18, Math.round(elapsed * 0.2)),
-          finding: `Cleared ${obstructions.length} known obstruction(s); ${repairRes.theorems.length} theorem(s) factored cleanly.`,
-        },
-        {
-          id: "agent-prover",
-          name: "Agent 3 · Lean 4 + Mathlib Prover",
-          role: "0-Sorry Kernel Gate",
-          status: leanOk ? "passed" : "failed",
-          durationMs: verifyRes?.leanKernel?.durationMs ?? 85,
-          finding: verifyRes?.leanKernel?.available
-            ? String(verifyRes.leanKernel.output).split("\n")[0]
-            : repairRes.summary,
-        },
-      ]);
-    } finally {
-      setIsRunning(false);
-    }
-  }, [activeWorkspace, obstructions.length]);
+  if (!isConvexConnected) {
+    return local;
+  }
 
   return {
     workspaces,
@@ -412,7 +396,7 @@ function useConvexWorkspaceStore() {
     leanAudit,
     isRunning,
     isConvexConnected,
-    agentFleet,
+    agentFleet: local.agentFleet,
     selectWorkspace,
     updateLeanCode,
     updateFalsifierCode,
