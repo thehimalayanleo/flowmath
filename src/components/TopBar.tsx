@@ -1,4 +1,5 @@
-import { Film, Play, Plus, SkipForward, Wrench } from "lucide-react";
+import { useState } from "react";
+import { Check, Copy, Film, PanelLeft, Play, Plus, SkipForward, Wrench } from "lucide-react";
 import type { LoopRunMeta, WorkspaceView } from "../types/ide";
 
 interface TopBarProps {
@@ -7,6 +8,9 @@ interface TopBarProps {
   latestRun: LoopRunMeta;
   isRunning: boolean;
   isConvexConnected: boolean;
+  showLedger: boolean;
+  onToggleLedger: () => void;
+  onCopyOrchestratorBrief: () => Promise<void>;
   onSelectWorkspace: (id: string) => void;
   onRunLoop: () => void;
   onAutoRepair: () => void;
@@ -61,6 +65,9 @@ export function TopBar({
   latestRun,
   isRunning,
   isConvexConnected,
+  showLedger,
+  onToggleLedger,
+  onCopyOrchestratorBrief,
   onSelectWorkspace,
   onRunLoop,
   onAutoRepair,
@@ -68,6 +75,7 @@ export function TopBar({
   onOpenNewModal,
   onOpenReelModal,
 }: TopBarProps) {
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const status = RUN_STATUS[isRunning ? "running" : latestRun.status];
   const backendNote = [
     isConvexConnected ? "Convex live" : "Local demo",
@@ -118,6 +126,38 @@ export function TopBar({
             <span className={`font-mono text-[10.5px] ${status.text}`}>{status.label}</span>
           </div>
 
+          <button
+            type="button"
+            onClick={onToggleLedger}
+            title={showLedger ? "Hide Claim Ledger & Atlas" : "Show Claim Ledger & Atlas"}
+            className={`${ghostButton} ${showLedger ? "text-brass-bright" : ""}`}
+          >
+            <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Ledger
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void onCopyOrchestratorBrief().then(() => {
+                setCopiedBrief(true);
+                setTimeout(() => setCopiedBrief(false), 1800);
+              });
+            }}
+            title="Copy structured JSON brief (Obstruction Atlas + open sub-lemmas + next moves) for an Orchestrator model"
+            className={`${ghostButton} hover:text-verdigris`}
+          >
+            {copiedBrief ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-verdigris" strokeWidth={1.8} />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
+                Brief
+              </>
+            )}
+          </button>
           <button type="button" onClick={onStepNext} className={ghostButton}>
             <SkipForward className="h-3.5 w-3.5" strokeWidth={1.6} />
             Step

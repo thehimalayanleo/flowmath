@@ -7,10 +7,15 @@ import { LoopTimelineBar } from "./components/LoopTimelineBar";
 import { NewLoopModal } from "./components/NewLoopModal";
 import { ProofReelModal } from "./components/ProofReelModal";
 import { useWorkspaceStore } from "./hooks/useWorkspaceStore";
+import {
+  buildOrchestratorBrief,
+  generateFollowUpQuestions,
+} from "../convex/lib/proofCoach";
 
 export function App() {
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [reelModalOpen, setReelModalOpen] = useState(false);
+  const [showLedger, setShowLedger] = useState(false);
   const store = useWorkspaceStore();
 
   const activeStep =
@@ -24,6 +29,25 @@ export function App() {
     store.setActiveStepIdx((store.activeStepIdx + 1) % store.steps.length);
   };
 
+  const handleCopyOrchestratorBrief = async () => {
+    const followUps = generateFollowUpQuestions({
+      leanAudit: store.leanAudit,
+      obstructions: store.obstructions,
+      latestStatus: store.latestRun.status,
+      workspaceSlug: store.activeWorkspace.slug,
+    });
+    const brief = buildOrchestratorBrief({
+      title: store.activeWorkspace.title,
+      goalPlain: store.activeWorkspace.goalPlain,
+      leanAudit: store.leanAudit,
+      claims: store.claims,
+      obstructions: store.obstructions,
+      agentFleet: store.agentFleet,
+      followUps,
+    });
+    await navigator.clipboard.writeText(brief);
+  };
+
   return (
     <div className="grain flex h-screen flex-col overflow-hidden bg-ink-950 text-paper">
       <TopBar
@@ -32,6 +56,9 @@ export function App() {
         latestRun={store.latestRun}
         isRunning={store.isRunning}
         isConvexConnected={store.isConvexConnected}
+        showLedger={showLedger}
+        onToggleLedger={() => setShowLedger((v) => !v)}
+        onCopyOrchestratorBrief={handleCopyOrchestratorBrief}
         onSelectWorkspace={store.selectWorkspace}
         onRunLoop={() => void store.runLoop()}
         onAutoRepair={() => void store.autoRepairLean()}
@@ -40,13 +67,21 @@ export function App() {
         onOpenReelModal={() => setReelModalOpen(true)}
       />
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[300px_minmax(0,1fr)_388px] lg:overflow-hidden">
-        <LedgerSidebar
-          claims={store.claims}
-          obstructions={store.obstructions}
-          onTestIdea={(idea) => void store.runLoop(idea)}
-          onAddObstruction={store.addObstruction}
-        />
+      <main
+        className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:overflow-hidden ${
+          showLedger
+            ? "lg:grid-cols-[290px_minmax(0,1fr)_400px]"
+            : "lg:grid-cols-[minmax(0,1fr)_430px]"
+        }`}
+      >
+        {showLedger && (
+          <LedgerSidebar
+            claims={store.claims}
+            obstructions={store.obstructions}
+            onTestIdea={(idea) => void store.runLoop(idea)}
+            onAddObstruction={store.addObstruction}
+          />
+        )}
 
         <CodeEditorPane
           leanCode={store.activeWorkspace.leanCode}

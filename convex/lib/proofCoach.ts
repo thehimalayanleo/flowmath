@@ -121,3 +121,55 @@ export function generateFollowUpQuestions(ctx: {
     },
   ];
 }
+
+/**
+ * Emits a clean, structured JSON handoff packet for an Orchestrator model
+ * (Antigravity, Claude Code, Codex, Mastra) so a swarm of subagents can
+ * resume from exact verified lemmas without repeating killed obstructions.
+ */
+export function buildOrchestratorBrief(input: {
+  title: string;
+  goalPlain: string;
+  leanAudit: LeanAuditResult;
+  claims: Array<{ title: string; status: string; formalStatement: string }>;
+  obstructions: ObstructionRecord[];
+  agentFleet: AgentWorkerResult[];
+  followUps: FollowUpSuggestion[];
+}): string {
+  return JSON.stringify(
+    {
+      schema: "flowmath.orchestrator.v1",
+      target: input.title,
+      goal_plain: input.goalPlain,
+      lean_gate: {
+        passed: input.leanAudit.passed,
+        has_sorry: input.leanAudit.hasSorry,
+        theorems: input.leanAudit.theorems,
+        diagnostics: input.leanAudit.diagnostics.map((d) => ({
+          line: d.line,
+          code: d.code,
+          message: d.message,
+        })),
+      },
+      do_not_repeat_obstructions: input.obstructions.map((o) => ({
+        title: o.title,
+        witness: o.witness,
+        reason: o.reason,
+      })),
+      open_sublemmas: input.claims
+        .filter((c) => c.status !== "PROVED_LEAN")
+        .map((c) => ({ title: c.title, status: c.status, formal: c.formalStatement })),
+      proved_lemmas: input.claims
+        .filter((c) => c.status === "PROVED_LEAN")
+        .map((c) => c.title),
+      parallel_agent_verdicts: input.agentFleet,
+      recommended_next_moves: input.followUps.map((f) => ({
+        question: f.question,
+        why: f.whyItHelps,
+      })),
+    },
+    null,
+    2
+  );
+}
+
