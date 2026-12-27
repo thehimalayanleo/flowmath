@@ -2,7 +2,7 @@
 
 A realtime **Lean 4 + Mathlib Proof-Loop Understanding IDE** built for [Build Break](https://buildbreak.sh) on **Convex**, **Mastra**, and **Daytona**.
 
-ProofLoop Studio turns formal theorem proving into an inspectable, playable 4-stage loop—**Obstruction Atlas → `<5s` Micro-World Falsifier → Failure-Driven Stage Decomposer → Lean 4 + Mathlib Gate & Plain-English Mirror**—with an interactive **Līlā Modular Clock Board** that compiles visual clicks directly into `0 sorry` Lean 4 proofs and a built-in **Proof Reel** video exporter.
+FlowMath turns formal theorem proving into an inspectable, playable 4-stage loop—**Obstruction Atlas → `<5s` Micro-World Falsifier → Failure-Driven Stage Decomposer → Lean 4 + Mathlib Gate & Plain-English Mirror**—with an interactive **Līlā Modular Clock Board** that compiles visual clicks directly into `0 sorry` Lean 4 proofs and a built-in **Proof Reel** video exporter.
 
 ## Build Break Stack
 

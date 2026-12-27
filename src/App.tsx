@@ -67,11 +67,17 @@ export function App() {
         onOpenReelModal={() => setReelModalOpen(true)}
       />
 
+      <LoopTimelineBar
+        steps={store.steps}
+        activeStepIdx={store.activeStepIdx}
+        onSelectStep={store.setActiveStepIdx}
+      />
+
       <main
         className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:overflow-hidden ${
           showLedger
-            ? "lg:grid-cols-[290px_minmax(0,1fr)_400px]"
-            : "lg:grid-cols-[minmax(0,1fr)_430px]"
+            ? "lg:grid-cols-[280px_minmax(0,1.05fr)_minmax(0,0.95fr)]"
+            : "lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]"
         }`}
       >
         {showLedger && (
@@ -82,18 +88,6 @@ export function App() {
             onAddObstruction={store.addObstruction}
           />
         )}
-
-        <CodeEditorPane
-          leanCode={store.activeWorkspace.leanCode}
-          falsifierCode={store.activeWorkspace.falsifierCode}
-          loopConfig={store.activeWorkspace.loopConfig}
-          leanAudit={store.leanAudit}
-          isRunning={store.isRunning}
-          onChangeLeanCode={store.updateLeanCode}
-          onChangeFalsifierCode={store.updateFalsifierCode}
-          onUpdateLoopConfig={store.updateLoopConfig}
-          onFlowMathSubmit={(prompt) => void store.applyFlowMathPrompt(prompt)}
-        />
 
         <UnderstandingMirrorPane
           workspace={store.activeWorkspace}
@@ -108,13 +102,20 @@ export function App() {
           onAutoRepair={() => void store.autoRepairLean()}
           onRunAgentFleet={() => void store.runAgentFleet()}
         />
-      </main>
 
-      <LoopTimelineBar
-        steps={store.steps}
-        activeStepIdx={store.activeStepIdx}
-        onSelectStep={store.setActiveStepIdx}
-      />
+        <CodeEditorPane
+          leanCode={store.activeWorkspace.leanCode}
+          falsifierCode={store.activeWorkspace.falsifierCode}
+          loopConfig={store.activeWorkspace.loopConfig}
+          leanAudit={store.leanAudit}
+          isRunning={store.isRunning}
+          activeStep={activeStep}
+          onChangeLeanCode={store.updateLeanCode}
+          onChangeFalsifierCode={store.updateFalsifierCode}
+          onUpdateLoopConfig={store.updateLoopConfig}
+          onFlowMathSubmit={(prompt) => void store.applyFlowMathPrompt(prompt)}
+        />
+      </main>
 
       <NewLoopModal
         open={newModalOpen}

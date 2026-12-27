@@ -544,7 +544,7 @@ function drawChrome(f: Frame, sceneIdx: number) {
   ctx.fillStyle = PALETTE.brass;
   const lw = drawTracked(ctx, "FLOWMATH", pad + 26 * k, hy, 2.4 * k);
   ctx.fillStyle = PALETTE.paperDim;
-  drawTracked(ctx, "  ·  PROOFLOOP STUDIO", pad + 26 * k + lw, hy, 2.4 * k);
+  drawTracked(ctx, "  ·  LEAN 4 + FLWM", pad + 26 * k + lw, hy, 2.4 * k);
 
   setFont(f, "500", isV ? 11.5 : 12, FONT.mono);
   ctx.fillStyle = PALETTE.paperMute;
@@ -1456,7 +1456,7 @@ function sceneMirror(f: Frame, lt: number) {
       ctx.font = `italic 400 ${wordSize * k}px ${FONT.display}`;
       ctx.fillStyle = PALETTE.paper;
       ctx.textAlign = "center";
-      ctx.fillText("ProofLoop Studio", cx, my + 112 * k);
+      ctx.fillText("FlowMath", cx, my + 112 * k);
       ctx.textAlign = "left";
     } else {
       const mx = pad + markR + 2 * k;
@@ -1467,7 +1467,7 @@ function sceneMirror(f: Frame, lt: number) {
       drawTracked(ctx, "FLOWMATH", mx + markR + 22 * k, my - 22 * k, 3 * k);
       ctx.font = `italic 400 ${wordSize * k}px ${FONT.display}`;
       ctx.fillStyle = PALETTE.paper;
-      ctx.fillText("ProofLoop Studio", mx + markR + 20 * k, my + 22 * k);
+      ctx.fillText("FlowMath", mx + markR + 20 * k, my + 22 * k);
     }
   });
 

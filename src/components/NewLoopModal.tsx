@@ -13,7 +13,7 @@ interface NewLoopModalProps {
   }) => void;
 }
 
-const DEFAULT_LEAN = `-- Custom ProofLoop Studio Theorem
+const DEFAULT_LEAN = `-- Custom FlowMath Theorem
 theorem add_zero_right (n : Nat) : n + 0 = n := by
   rfl
 `;

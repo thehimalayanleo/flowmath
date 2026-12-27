@@ -493,7 +493,7 @@ print("SURVIVED: Pell orbit (6 jumps) + 625 Brahmagupta quadruples verified.")
       "A 10-second beginner proof loop: test a parity conjecture in Python, catch an off-by-one trap, split into base + step, and verify in Lean 4.",
     goalPlain:
       "Show that doubling any whole number always lands on an even tile, and shifting by 1 always lands on an odd tile.",
-    leanCode: `-- ProofLoop Studio: Beginner Parity & Induction
+    leanCode: `-- FlowMath: Beginner Parity & Induction
 -- Every theorem here compiles with zero sorry and standard axioms only.
 
 theorem double_is_even (n : Nat) : (2 * n) % 2 = 0 := by
@@ -632,7 +632,7 @@ print("Target claim:", check_double_and_odds())
       "Watch why size-only rational approximations (99/70) fool naive checks, then decompose into the even-square descent lemma and close in Lean 4.",
     goalPlain:
       "Prove no reduced fraction a/b can square to 2, because both numerator and denominator would have to shrink forever.",
-    leanCode: `-- ProofLoop Studio: Core Parity Descent Step for Irrationality of √2
+    leanCode: `-- FlowMath: Core Parity Descent Step for Irrationality of √2
 -- Notice how the proof decomposes into (1) even square => even root,
 -- and (2) both a and b become even, contradicting coprimality.
 
@@ -794,7 +794,7 @@ print("Exact integer check:", test_exact_equation())
       "Classic falsification lesson: kill the false belief that (p₁·…·pₖ + 1) is always prime at 30031 = 59 × 509, then prove Euclid's real divisibility step.",
     goalPlain:
       "Show that no finite list of primes can contain every prime, because N! + 1 leaves remainder 1 when divided by every number up to N.",
-    leanCode: `-- ProofLoop Studio: Euclid's Remainder Trap (Infinitude of Primes)
+    leanCode: `-- FlowMath: Euclid's Remainder Trap (Infinitude of Primes)
 -- Key insight: we do NOT need N! + 1 to be prime (30031 = 59 * 509 is composite!).
 -- We only need that no factor d with 2 <= d <= N divides a multiple of d plus 1.
 
@@ -912,7 +912,7 @@ print(f"2*3*5*7*11*13 + 1 = {euclid_num}, is_prime={is_prime(euclid_num)} (59 * 
       "Specify and verify a real data-structure invariant in Lean 4: inserting an element into a list preserves exact length and monotonicity.",
     goalPlain:
       "Guarantee that our `insertSorted` function never drops or duplicates an element—no matter what input list it receives.",
-    leanCode: `-- ProofLoop Studio: Verified Software Invariant in Lean 4
+    leanCode: `-- FlowMath: Verified Software Invariant in Lean 4
 -- Proves that inserting x into any list increases length by exactly 1.
 
 def insertSorted (x : Nat) : List Nat → List Nat

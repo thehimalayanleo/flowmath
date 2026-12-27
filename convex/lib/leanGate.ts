@@ -189,7 +189,7 @@ export function auditLeanSource(source: string): LeanAuditResult {
         code: "CUSTOM_AXIOM",
         message: `Custom axiom \`${axiomMatch[1]}\` violates standard Lean axiom whitelist.`,
         plainEnglish:
-          `Line ${lineNum} declares an unproven assumption (\`axiom ${axiomMatch[1]}\`). ProofLoop Studio only accepts proofs built from Lean's standard core axioms.`,
+          `Line ${lineNum} declares an unproven assumption (\`axiom ${axiomMatch[1]}\`). FlowMath only accepts proofs built from Lean's standard core axioms.`,
       });
     }
 

@@ -1,8 +1,9 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Code2, FlaskConical, Sliders, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import type { LeanAuditResult } from "../../convex/lib/leanGate";
 import type { LoopPipelineConfig } from "../../convex/lib/starters";
-import { FLOWMATH_PRESETS } from "../../convex/lib/flowMath";
+import type { LoopStepView } from "../types/ide";
+import { STAGE_LABEL } from "./LoopTimelineBar";
 
 interface CodeEditorPaneProps {
   leanCode: string;
@@ -10,13 +11,14 @@ interface CodeEditorPaneProps {
   loopConfig: LoopPipelineConfig;
   leanAudit: LeanAuditResult;
   isRunning: boolean;
+  activeStep?: LoopStepView | null;
   onChangeLeanCode: (code: string) => void;
   onChangeFalsifierCode: (code: string) => void;
   onUpdateLoopConfig: (patch: Partial<LoopPipelineConfig>) => void;
   onFlowMathSubmit: (prompt: string) => void;
 }
 
-type EditorTab = "lean" | "falsifier" | "loop";
+type EditorTab = "lean" | "falsifier" | "trace" | "loop";
 type Lang = "lean" | "python";
 
 const cssVars = (vars: Record<string, string>) => vars as CSSProperties;
@@ -145,26 +147,125 @@ const STAGES = [
   },
 ];
 
-const presetPrompt = (labelPrefix: string, fallback: string) =>
-  FLOWMATH_PRESETS.find((p) => p.label.startsWith(labelPrefix))?.prompt ?? fallback;
-
-const QUICK_CHIPS = [
-  { label: "Mod 8", prompt: presetPrompt("Lift to 3 squares", "Scan mod 8 for three squares") },
-  { label: "Kill Euler", prompt: presetPrompt("Kill Euler", "Test Euler's prime polynomial n^2 + n + 41") },
-  { label: "Inject sorry", prompt: presetPrompt("Inject sorry", "Inject sorry to trigger auto-decomposition") },
+const TABS: { id: EditorTab; label: string }[] = [
+  { id: "lean", label: "Lean 4" },
+  { id: "falsifier", label: "Python" },
+  { id: "trace", label: "Trace" },
+  { id: "loop", label: "Loop" },
 ];
 
-const TABS: {
-  id: EditorTab;
-  label: string;
-  file: string;
-  icon: typeof Code2;
-  accent: string;
-}[] = [
-  { id: "lean", label: "Lean 4", file: "Proof.lean", icon: Code2, accent: "var(--color-verdigris)" },
-  { id: "falsifier", label: "Python Falsifier", file: "falsify.py", icon: FlaskConical, accent: "var(--color-brass)" },
-  { id: "loop", label: "Loop Builder", file: "loop.pipeline", icon: Sliders, accent: "var(--color-glacier)" },
-];
+const STATUS_TEXT: Record<LoopStepView["status"], string> = {
+  passed: "text-verdigris",
+  failed: "text-vermilion",
+  decomposed: "text-iris",
+  running: "text-brass",
+};
+
+const SEVERITY_TONE = {
+  error: { border: "border-vermilion", text: "text-vermilion" },
+  warning: { border: "border-brass", text: "text-brass" },
+  info: { border: "border-glacier", text: "text-glacier" },
+} as const;
+
+function TraceView({
+  step,
+  leanAudit,
+}: {
+  step: LoopStepView | null;
+  leanAudit: LeanAuditResult;
+}) {
+  const checks = [
+    { label: "sorry", ok: !leanAudit.hasSorry, value: leanAudit.hasSorry ? "found" : "0" },
+    { label: "admit", ok: !leanAudit.hasAdmit, value: leanAudit.hasAdmit ? "found" : "0" },
+    { label: "axioms", ok: leanAudit.customAxioms.length === 0, value: String(leanAudit.customAxioms.length) },
+    { label: "theorems", ok: leanAudit.theorems.length > 0, value: String(leanAudit.theorems.length) },
+  ];
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[680px] space-y-8 px-7 py-7">
+        {step ? (
+          <section key={step.id} className="space-y-4">
+            <p className="font-mono text-[11px] text-paper-faint">
+              Step {step.stepIndex + 1} · {STAGE_LABEL[step.stage]} ·{" "}
+              <span className={STATUS_TEXT[step.status]}>{step.status}</span> · {step.durationMs}ms
+            </p>
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-ink-900 p-4 font-mono text-[12.5px] leading-7 text-verdigris">
+              {step.formalOutput}
+            </pre>
+
+            {step.countermodelWitness && (
+              <p className="font-mono text-[12.5px]">
+                <span className="text-vermilion">witness </span>
+                <span className="text-paper">{step.countermodelWitness}</span>
+              </p>
+            )}
+
+            {(step.goalBefore || step.goalAfter) && (
+              <div className="space-y-1 font-mono text-[12.5px] leading-7">
+                {step.goalBefore && (
+                  <p className="text-paper-mute">
+                    <span className="text-iris">⊢ </span>
+                    {step.goalBefore}
+                  </p>
+                )}
+                {step.goalBefore && step.goalAfter && (
+                  <ArrowDown className="h-3.5 w-3.5 text-paper-faint" strokeWidth={1.5} />
+                )}
+                {step.goalAfter && (
+                  <p className="text-verdigris">
+                    <span className="text-iris">⊢ </span>
+                    {step.goalAfter}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        ) : (
+          <p className="font-serif text-[15px] italic text-paper-mute">
+            No trace yet. Press Run Loop, then pick a step on the timeline.
+          </p>
+        )}
+
+        <section className="space-y-3">
+          <p className="text-[11px] uppercase tracking-[0.14em] text-paper-mute">
+            Lean gate ·{" "}
+            <span className={leanAudit.passed ? "text-verdigris" : "text-vermilion"}>
+              {leanAudit.passed ? "open" : "blocked"}
+            </span>
+          </p>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[12px]">
+            {checks.map((c) => (
+              <span key={c.label} className="text-paper-mute">
+                {c.label}{" "}
+                <span className={c.ok ? "text-verdigris" : "text-vermilion"}>{c.value}</span>
+              </span>
+            ))}
+          </div>
+          {leanAudit.diagnostics.length === 0 ? (
+            <p className="font-mono text-[12px] text-verdigris">✓ {leanAudit.summary}</p>
+          ) : (
+            <ul className="space-y-2">
+              {leanAudit.diagnostics.map((d, idx) => {
+                const tone = SEVERITY_TONE[d.severity] ?? SEVERITY_TONE.info;
+                return (
+                  <li
+                    key={`${d.code}-${idx}`}
+                    className={`border-l-2 pl-3 font-mono text-[12px] leading-relaxed ${tone.border}`}
+                  >
+                    <span className="text-paper-faint">L{d.line}</span>{" "}
+                    <span className={tone.text}>{d.code}</span>
+                    <div className="text-paper-dim">{d.message}</div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
 
 export function CodeEditorPane({
   leanCode,
@@ -172,6 +273,7 @@ export function CodeEditorPane({
   loopConfig,
   leanAudit,
   isRunning,
+  activeStep = null,
   onChangeLeanCode,
   onChangeFalsifierCode,
   onUpdateLoopConfig,
@@ -201,15 +303,21 @@ export function CodeEditorPane({
 
   const gutterRows = Math.max(lineCount, 24);
   const enabledCount = STAGES.filter((s) => loopConfig[s.key]).length;
+  const gateLabel = leanAudit.passed
+    ? "0 sorry"
+    : leanAudit.hasSorry
+      ? "sorry"
+      : leanAudit.customAxioms.length > 0
+        ? "axiom"
+        : "blocked";
 
   return (
-    <section className="flex h-full min-h-[480px] flex-col overflow-hidden bg-ink-950">
-      {/* Tab strip + Lean Gate readout */}
-      <div className="flex flex-wrap items-stretch justify-between border-b border-rule bg-ink-925">
-        <div className="flex items-stretch" role="tablist">
+    <section className="flex h-full min-h-[520px] flex-col overflow-hidden bg-ink-950">
+      {/* Tab strip */}
+      <div className="flex items-center justify-between gap-4 border-b border-rule px-6">
+        <div className="flex items-center gap-5" role="tablist" aria-label="Code views">
           {TABS.map((t) => {
             const active = tab === t.id;
-            const Icon = t.icon;
             return (
               <button
                 key={t.id}
@@ -217,109 +325,34 @@ export function CodeEditorPane({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
-                style={cssVars({ "--tab-accent": t.accent })}
-                className={`relative flex items-center gap-2 border-r border-rule px-4 py-2.5 text-left transition ${
-                  active ? "bg-ink-950 text-paper" : "text-paper-mute hover:bg-ink-900 hover:text-paper-dim"
+                className={`relative py-3 text-[12.5px] transition ${
+                  active ? "text-paper" : "text-paper-mute hover:text-paper-dim"
                 }`}
               >
+                {t.label}
                 {active && (
-                  <span className="absolute inset-x-0 top-0 h-[2px] bg-[var(--tab-accent)]" />
+                  <span className="absolute inset-x-0 -bottom-px h-[2px] bg-brass" />
                 )}
-                {active && (
-                  <span className="absolute inset-x-0 -bottom-px h-px bg-ink-950" />
-                )}
-                <Icon
-                  className="h-3.5 w-3.5"
-                  strokeWidth={1.6}
-                  style={{ color: active ? t.accent : undefined }}
-                />
-                <span className="flex flex-col leading-tight">
-                  <span className="text-[12px] font-medium">{t.label}</span>
-                  <span className="font-mono text-[9.5px] text-paper-faint">{t.file}</span>
-                </span>
               </button>
             );
           })}
         </div>
-
-        <div className="flex items-center gap-3 px-4 py-2">
-          <span className="eyebrow">Lean Gate</span>
-          <div
-            className={`inline-flex items-center gap-2 border px-2.5 py-1 font-mono text-[11px] ${
-              leanAudit.passed
-                ? "border-verdigris/40 bg-verdigris/[0.07] text-verdigris"
-                : "border-vermilion/40 bg-vermilion/[0.07] text-vermilion"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                leanAudit.passed ? "bg-verdigris" : "animate-pulse-soft bg-vermilion"
-              }`}
-            />
-            {leanAudit.passed ? (
-              <span>
-                0 sorry · {leanAudit.theorems.length} theorem
-                {leanAudit.theorems.length === 1 ? "" : "s"}
-              </span>
-            ) : (
-              <span>
-                {leanAudit.hasSorry
-                  ? "sorry detected"
-                  : leanAudit.customAxioms.length > 0
-                    ? "custom axiom"
-                    : "gate blocked"}
-              </span>
-            )}
-          </div>
-        </div>
+        <span
+          title={leanAudit.summary}
+          className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] ${
+            leanAudit.passed
+              ? "bg-verdigris/10 text-verdigris"
+              : "bg-vermilion/10 text-vermilion"
+          }`}
+        >
+          {gateLabel}
+        </span>
       </div>
 
-      {/* FlowMath Interactive Play Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!flowInput.trim() || isRunning) return;
-          onFlowMathSubmit(flowInput.trim());
-          setFlowInput("");
-        }}
-        className="flex items-center gap-2.5 border-b border-rule bg-ink-925 px-4 py-1.5"
-      >
-        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] text-brass">
-          <Sparkles className="h-3 w-3" strokeWidth={1.6} />
-          FlowMath
-        </span>
-        <input
-          value={flowInput}
-          onChange={(e) => setFlowInput(e.target.value)}
-          disabled={isRunning}
-          placeholder="Type a claim, e.g. 2*(a+b) = 2*a+2*b"
-          aria-label="FlowMath claim"
-          className="min-w-0 flex-1 bg-transparent py-1 font-mono text-[11.5px] text-paper placeholder:text-paper-faint focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={isRunning || !flowInput.trim()}
-          className="shrink-0 rounded-sm border border-brass/50 px-2.5 py-0.5 font-mono text-[10.5px] text-brass-bright transition hover:bg-brass/10 disabled:opacity-40"
-        >
-          Test
-        </button>
-        <span className="h-4 w-px shrink-0 bg-rule" />
-        {QUICK_CHIPS.map((chip) => (
-          <button
-            key={chip.label}
-            type="button"
-            disabled={isRunning}
-            onClick={() => onFlowMathSubmit(chip.prompt)}
-            title={chip.prompt}
-            className="shrink-0 whitespace-nowrap font-mono text-[10px] text-paper-mute transition hover:text-brass-bright disabled:opacity-40"
-          >
-            {chip.label}
-          </button>
-        ))}
-      </form>
-
       {/* Body */}
-      {tab === "loop" ? (
+      {tab === "trace" ? (
+        <TraceView step={activeStep} leanAudit={leanAudit} />
+      ) : tab === "loop" ? (
         <div className="graph-field flex-1 overflow-y-auto px-6 py-8">
           <div className="mx-auto max-w-[620px]">
             <div className="eyebrow text-glacier">Loop Builder</div>
@@ -480,7 +513,7 @@ export function CodeEditorPane({
             {/* Gutter */}
             <div
               aria-hidden="true"
-              className="code-layer sticky left-0 z-10 select-none border-r border-rule bg-ink-925 py-4 pl-3 pr-3 text-right text-paper-faint"
+              className="code-layer sticky left-0 z-10 select-none bg-ink-950 py-5 pl-6 pr-3 text-right text-[13px] leading-7 text-paper-faint"
             >
               {Array.from({ length: gutterRows }, (_, idx) => {
                 const diag = diagByLine.get(idx + 1);
@@ -513,7 +546,7 @@ export function CodeEditorPane({
             <div className="relative min-w-0 flex-1">
               <pre
                 aria-hidden="true"
-                className="code-layer pointer-events-none m-0 min-w-full py-4 pl-5 pr-12 text-[#e4ded1]"
+                className="code-layer pointer-events-none m-0 min-w-full py-5 pl-5 pr-12 text-[13px] leading-7 text-[#e4ded1]"
               >
                 {highlighted.map((nodes, idx) => (
                   <div
@@ -550,29 +583,40 @@ export function CodeEditorPane({
                   if (el.scrollLeft !== 0) el.scrollLeft = 0;
                   if (el.scrollTop !== 0) el.scrollTop = 0;
                 }}
-                className="code-layer code-input absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent py-4 pl-5 pr-12 focus:outline-none"
+                className="code-layer code-input absolute inset-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent py-5 pl-5 pr-12 text-[13px] leading-7 focus:outline-none"
               />
             </div>
           </div>
         </div>
       )}
 
-      {/* Status bar */}
-      <div className="flex items-center justify-between gap-4 border-t border-rule bg-ink-925 px-4 py-1.5 text-[11px]">
-        <span className="min-w-0 truncate text-paper-mute">
-          <span className="mr-2 font-mono text-[10px] text-brass">tip</span>
-          {tab === "lean"
-            ? "Put `sorry` in a tactic, then Run Loop."
-            : tab === "falsifier"
-              ? "Falsifiers run in <5s to catch false claims."
-              : "Toggle stages, then press Run Loop."}
-        </span>
-        <span className="hidden shrink-0 items-center gap-3 font-mono text-[10px] text-paper-faint md:flex">
-          {tab !== "loop" && <span>{lineCount} ln</span>}
-          <span className="hidden 2xl:inline">UTF-8</span>
-          <span className="text-paper-mute">Lean 4 · Pure ZFC Gate</span>
-        </span>
-      </div>
+      {/* Claim / move input */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!flowInput.trim() || isRunning) return;
+          onFlowMathSubmit(flowInput.trim());
+          setFlowInput("");
+        }}
+        className="flex items-center gap-3 border-t border-rule px-6 py-3"
+      >
+        <input
+          value={flowInput}
+          onChange={(e) => setFlowInput(e.target.value)}
+          disabled={isRunning}
+          placeholder="Try a claim or move: e.g. 2*(a+b) = 2*a+2*b, mod 8, kill Euler..."
+          aria-label="Try a claim or move"
+          className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-paper placeholder:text-paper-faint focus:outline-none disabled:opacity-50"
+        />
+        <button
+          type="submit"
+          disabled={isRunning || !flowInput.trim()}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-sm px-2.5 py-1 text-[12.5px] text-brass-bright transition hover:bg-brass/10 disabled:opacity-30"
+        >
+          Run
+          <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+        </button>
+      </form>
     </section>
   );
 }
