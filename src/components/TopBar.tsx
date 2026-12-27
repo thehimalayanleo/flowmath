@@ -1,4 +1,4 @@
-import { Film, Play, Plus, SkipForward, Cpu, Wrench } from "lucide-react";
+import { Film, Play, Plus, SkipForward, Wrench } from "lucide-react";
 import type { LoopRunMeta, WorkspaceView } from "../types/ide";
 
 interface TopBarProps {
@@ -19,20 +19,18 @@ const RUN_STATUS: Record<
   LoopRunMeta["status"],
   { label: string; dot: string; text: string }
 > = {
-  passed: { label: "Gate passed", dot: "bg-verdigris", text: "text-verdigris" },
+  passed: { label: "Passed", dot: "bg-verdigris", text: "text-verdigris" },
   failed: { label: "Falsified", dot: "bg-vermilion", text: "text-vermilion" },
   decomposed: { label: "Decomposed", dot: "bg-iris", text: "text-iris" },
   running: { label: "Running", dot: "bg-brass", text: "text-brass" },
 };
 
+const ghostButton =
+  "inline-flex h-[28px] items-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 text-[12px] text-paper-mute transition hover:bg-ink-850 hover:text-paper disabled:opacity-40";
+
 function LogoMark() {
   return (
-    <svg
-      viewBox="0 0 32 32"
-      className="h-7 w-7 shrink-0"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" fill="none" aria-hidden="true">
       <circle cx="16" cy="16" r="15" stroke="var(--color-rule-strong)" />
       <path
         d="M24.5 11.2A10 10 0 1 0 26 16"
@@ -57,28 +55,6 @@ function LogoMark() {
   );
 }
 
-function Readout({
-  label,
-  value,
-  live,
-}: {
-  label: string;
-  value: string;
-  live: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-1.5 whitespace-nowrap px-2.5">
-      <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          live ? "bg-verdigris shadow-[0_0_6px_var(--color-verdigris)]" : "bg-paper-faint"
-        }`}
-      />
-      <span className="eyebrow tracking-[0.08em]">{label}</span>
-      <span className="font-mono text-[10.5px] text-paper-dim">{value}</span>
-    </div>
-  );
-}
-
 export function TopBar({
   workspaces,
   activeWorkspace,
@@ -93,140 +69,90 @@ export function TopBar({
   onOpenReelModal,
 }: TopBarProps) {
   const status = RUN_STATUS[isRunning ? "running" : latestRun.status];
+  const backendNote = [
+    isConvexConnected ? "Convex live" : "Local demo",
+    latestRun.orchestratorMode === "mastra-live" ? "Mastra live" : "Mastra local",
+    latestRun.sandboxMode === "daytona" ? "Daytona cloud" : "Sandbox simulated",
+  ].join(" · ");
 
   return (
     <header className="relative z-20 border-b border-rule bg-ink-925">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 lg:flex-nowrap">
-        {/* Identity */}
+      <div className="flex items-center justify-between gap-4 px-4 py-2">
+        {/* Identity + specimen */}
         <div className="flex min-w-0 flex-1 items-center gap-4">
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <LogoMark />
-            <div className="leading-none">
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-[20px] italic leading-none tracking-tight text-paper">
-                  FlowMath
-                </span>
-                <span className="eyebrow text-brass">Lean 4</span>
-              </div>
-              <p className="mt-1 hidden font-mono text-[9.5px] tracking-wide text-paper-mute 2xl:block">
-                a Lean 4 proof instrument
-              </p>
-            </div>
-          </div>
-
-          <div className="hidden h-7 w-px shrink-0 bg-rule sm:block" />
-
-          {/* Specimen selector */}
-          <label className="flex min-w-0 flex-col gap-0.5">
-            <span className="eyebrow">Specimen</span>
-            <select
-              aria-label="Select starter proof loop"
-              value={activeWorkspace.id}
-              onChange={(e) => onSelectWorkspace(e.target.value)}
-              className="instrument-select w-full min-w-[140px] max-w-[260px] truncate rounded-none border-0 border-b border-rule-strong bg-transparent py-0.5 pl-0 font-display text-[16px] leading-tight text-paper transition hover:border-brass/60 focus:border-brass focus:outline-none 2xl:max-w-[320px]"
-            >
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {ws.title} ({ws.difficulty})
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {/* Controls */}
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="hidden items-center divide-x divide-rule rounded-sm border border-rule bg-ink-950/60 py-1 xl:flex">
-            <div className="flex items-center px-2 text-paper-mute">
-              <Cpu className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </div>
-            <Readout
-              label="Convex"
-              value={isConvexConnected ? "Live" : "Local Demo"}
-              live={isConvexConnected}
-            />
-            <Readout
-              label="Mastra"
-              value={latestRun.orchestratorMode === "mastra-live" ? "Live" : "Local"}
-              live={latestRun.orchestratorMode === "mastra-live"}
-            />
-            <Readout
-              label="Daytona"
-              value={latestRun.sandboxMode === "daytona" ? "Cloud" : "Sim"}
-              live={latestRun.sandboxMode === "daytona"}
-            />
-          </div>
-
-          <div
-            className="hidden items-center gap-1.5 whitespace-nowrap md:flex"
-            aria-label={
-              latestRun.status === "passed"
-                ? "Latest loop passed"
-                : "Latest loop needs attention"
-            }
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${status.dot} ${
-                isRunning ? "animate-pulse-soft" : ""
-              }`}
-            />
-            <span className={`font-mono text-[11px] ${status.text}`}>
-              {status.label}
+            <span className="font-display text-[19px] italic leading-none tracking-tight text-paper">
+              FlowMath
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onStepNext}
-              className="group inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-sm border border-rule-strong px-2.5 text-[12px] font-medium text-paper-dim transition hover:border-paper-mute hover:text-paper"
-            >
-              <SkipForward className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Step
-            </button>
+          <span className="hidden h-5 w-px shrink-0 bg-rule sm:block" />
 
-            <button
-              type="button"
-              onClick={onOpenReelModal}
-              className="inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-sm border border-rule-strong px-2.5 text-[12px] font-medium text-paper-dim transition hover:border-brass/60 hover:text-brass-bright"
-            >
-              <Film className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Reel
-            </button>
+          <select
+            aria-label="Select specimen"
+            value={activeWorkspace.id}
+            onChange={(e) => onSelectWorkspace(e.target.value)}
+            className="instrument-select min-w-0 max-w-[300px] truncate rounded-none border-0 bg-transparent py-0.5 pl-0 font-display text-[15px] leading-tight text-paper-dim transition hover:text-paper focus:text-paper focus:outline-none"
+          >
+            {workspaces.map((ws) => (
+              <option key={ws.id} value={ws.id}>
+                {ws.title} ({ws.difficulty})
+              </option>
+            ))}
+          </select>
+        </div>
 
-            <button
-              type="button"
-              onClick={onOpenNewModal}
-              className="inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-sm border border-rule-strong px-2.5 text-[12px] font-medium text-paper-dim transition hover:border-brass/60 hover:text-brass-bright"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
-              New Loop
-            </button>
-
-            <button
-              type="button"
-              onClick={onAutoRepair}
-              disabled={isRunning}
-              title="Run multi-round Lean 4 + Mathlib tactic auto-repair"
-              className="inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-sm border border-iris/50 bg-iris/10 px-2.5 text-[12px] font-medium text-iris transition hover:bg-iris/20 disabled:opacity-40"
-            >
-              <Wrench className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Repair
-            </button>
-
-            <button
-              type="button"
-              onClick={onRunLoop}
-              disabled={isRunning}
-              className="relative inline-flex h-[30px] items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-sm bg-brass px-3.5 text-[12px] font-semibold text-ink-950 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_0_0_1px_var(--color-brass-deep)] transition hover:bg-brass-bright disabled:cursor-progress"
-            >
-              <Play className="h-3 w-3 fill-current" />
-              {isRunning ? "Running Loop..." : "Run Loop"}
-              {isRunning && (
-                <span className="absolute inset-y-0 left-0 w-1/3 animate-scan bg-gradient-to-r from-transparent via-white/35 to-transparent" />
-              )}
-            </button>
+        {/* Status + controls */}
+        <div className="flex shrink-0 items-center gap-1">
+          <div
+            className="mr-2 hidden items-center gap-1.5 whitespace-nowrap md:flex"
+            title={backendNote}
+            aria-label={`Latest loop: ${status.label}. ${backendNote}`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${status.dot} ${
+                isRunning ? "animate-pulse-soft" : ""
+              }`}
+            />
+            <span className={`font-mono text-[10.5px] ${status.text}`}>{status.label}</span>
           </div>
+
+          <button type="button" onClick={onStepNext} className={ghostButton}>
+            <SkipForward className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Step
+          </button>
+          <button type="button" onClick={onOpenReelModal} className={ghostButton}>
+            <Film className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Reel
+          </button>
+          <button
+            type="button"
+            onClick={onAutoRepair}
+            disabled={isRunning}
+            title="Run multi-round Lean 4 + Mathlib tactic auto-repair"
+            className={`${ghostButton} hover:text-iris`}
+          >
+            <Wrench className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Repair
+          </button>
+          <button type="button" onClick={onOpenNewModal} className={ghostButton}>
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
+            New
+          </button>
+
+          <button
+            type="button"
+            onClick={onRunLoop}
+            disabled={isRunning}
+            className="relative ml-1.5 inline-flex h-[28px] items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-sm bg-brass px-3.5 text-[12px] font-semibold text-ink-950 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_0_0_1px_var(--color-brass-deep)] transition hover:bg-brass-bright disabled:cursor-progress"
+          >
+            <Play className="h-3 w-3 fill-current" />
+            {isRunning ? "Running…" : "Run Loop"}
+            {isRunning && (
+              <span className="absolute inset-y-0 left-0 w-1/3 animate-scan bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+            )}
+          </button>
         </div>
       </div>
 

@@ -64,8 +64,14 @@ export function App() {
           workspace={store.activeWorkspace}
           activeStep={activeStep}
           leanAudit={store.leanAudit}
+          obstructions={store.obstructions}
+          latestStatus={store.latestRun.status}
+          agentFleet={store.agentFleet}
           isRunning={store.isRunning}
           onCompileClockLock={(m, r, k) => void store.compileClockLock(m, r, k)}
+          onFlowMathSubmit={(prompt) => void store.applyFlowMathPrompt(prompt)}
+          onAutoRepair={() => void store.autoRepairLean()}
+          onRunAgentFleet={() => void store.runAgentFleet()}
         />
       </main>
 

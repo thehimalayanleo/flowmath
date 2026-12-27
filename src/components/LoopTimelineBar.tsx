@@ -67,8 +67,8 @@ export function LoopTimelineBar({
             </span>
           </div>
         ) : (
-          <div className="relative min-w-max pb-1 pt-2.5">
-            <div className="flex">
+          <div className="relative min-w-max pb-1.5 pt-1.5">
+            <div className="flex gap-1">
               {steps.map((step, idx) => {
                 const isSelected = idx === activeStepIdx;
                 const tone = TONE[step.status];
@@ -79,18 +79,20 @@ export function LoopTimelineBar({
                     type="button"
                     onClick={() => onSelectStep(idx)}
                     aria-current={isSelected ? "step" : undefined}
-                    className="group relative min-w-[128px] flex-1 pr-3 text-left"
+                    className={`group relative min-w-[132px] flex-1 rounded-sm px-2 pb-1 pt-1.5 text-left transition-colors ${
+                      isSelected ? "bg-ink-850/80" : "hover:bg-ink-875"
+                    }`}
                   >
                     {/* Rail segment */}
                     <div className="relative flex h-3 items-center">
                       {!isLast && (
-                        <span className={`absolute left-1.5 right-0 h-px ${tone.line}`} />
+                        <span className={`absolute -right-3 left-1.5 h-px ${tone.line}`} />
                       )}
                       <span
-                        className={`relative z-10 h-3 w-3 rounded-full border-2 transition ${
+                        className={`relative z-10 h-2.5 w-2.5 rounded-full border transition ${
                           isSelected
-                            ? `${tone.dot} ring-2 ring-brass ring-offset-2 ring-offset-ink-925`
-                            : `${tone.dot} opacity-70 group-hover:opacity-100`
+                            ? `${tone.dot} ring-1 ring-brass ring-offset-2 ring-offset-ink-850`
+                            : `${tone.dot} opacity-60 group-hover:opacity-100`
                         }`}
                       />
                     </div>
@@ -132,7 +134,7 @@ export function LoopTimelineBar({
                     "--fill": `${(Math.min(activeStepIdx, maxIdx) / maxIdx) * 100}%`,
                   } as CSSProperties
                 }
-                className="dial mt-1 block h-3.5 w-full opacity-60 transition hover:opacity-100 focus-visible:opacity-100"
+                className="dial mt-1.5 block h-3 w-full opacity-75 transition hover:opacity-100 focus-visible:opacity-100"
               />
             )}
           </div>

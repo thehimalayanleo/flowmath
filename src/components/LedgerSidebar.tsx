@@ -130,6 +130,7 @@ export function LedgerSidebar({
 }: LedgerSidebarProps) {
   const [ideaInput, setIdeaInput] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showTester, setShowTester] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newPattern, setNewPattern] = useState("");
   const [newWitness, setNewWitness] = useState("");
@@ -331,10 +332,19 @@ export function LedgerSidebar({
             )}
           </div>
 
-          {/* Trap tester */}
+          {/* Trap tester, hidden until asked for */}
           <div className="mt-5">
-            <div className="eyebrow mb-1.5 text-glacier">Test an idea against the atlas</div>
-            <div className="flex items-center gap-2 border border-rule-strong bg-ink-950 pl-2.5 transition focus-within:border-glacier/70">
+            <button
+              type="button"
+              onClick={() => setShowTester((v) => !v)}
+              aria-expanded={showTester}
+              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] text-paper-mute transition hover:text-glacier"
+            >
+              {showTester ? <X className="h-3 w-3" /> : <span className="text-glacier">⊢</span>}
+              Test idea
+            </button>
+            {showTester && (
+            <div className="mt-2 flex items-center gap-2 border border-rule-strong bg-ink-950 pl-2.5 transition focus-within:border-glacier/70">
               <span className="font-mono text-[13px] text-glacier">⊢</span>
               <input
                 value={ideaInput}
@@ -344,6 +354,7 @@ export function LedgerSidebar({
                     onTestIdea(ideaInput.trim());
                   }
                 }}
+                autoFocus
                 placeholder="e.g. try float approximation"
                 className="min-w-0 flex-1 bg-transparent py-2 font-mono text-[11.5px] text-paper placeholder:text-paper-faint focus:outline-none"
               />
@@ -358,6 +369,7 @@ export function LedgerSidebar({
                 <CornerDownLeft className="h-3 w-3" />
               </button>
             </div>
+            )}
           </div>
         </div>
       </div>

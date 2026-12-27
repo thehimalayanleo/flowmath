@@ -1,20 +1,44 @@
-import { useState } from "react";
-import { ArrowDown, Compass } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUpRight, Compass, Users } from "lucide-react";
 import type { LeanAuditResult } from "../../convex/lib/leanGate";
-import type { LoopStepView, WorkspaceView } from "../types/ide";
+import {
+  generateFollowUpQuestions,
+  type AgentWorkerResult,
+  type FollowUpSuggestion,
+} from "../../convex/lib/proofCoach";
+import type {
+  LoopRunMeta,
+  LoopStepView,
+  ObstructionView,
+  WorkspaceView,
+} from "../types/ide";
 import { LilaPlayBoard } from "./LilaPlayBoard";
 
 interface UnderstandingMirrorPaneProps {
   workspace: WorkspaceView;
   activeStep: LoopStepView | null;
   leanAudit: LeanAuditResult;
+  obstructions: ObstructionView[];
+  latestStatus: LoopRunMeta["status"];
+  agentFleet: AgentWorkerResult[];
   isRunning: boolean;
   onCompileClockLock: (
     modulus: number,
     forbiddenResidue: number,
     numSquares: 2 | 3
   ) => void;
+  onFlowMathSubmit: (prompt: string) => void;
+  onAutoRepair: () => void;
+  onRunAgentFleet: () => void;
 }
+
+type ViewMode = "plain" | "play" | "formal";
+
+const VIEW_TABS: { id: ViewMode; label: string; pill: string }[] = [
+  { id: "plain", label: "Plain", pill: "translate-x-0 bg-paper" },
+  { id: "play", label: "Play", pill: "translate-x-full bg-brass" },
+  { id: "formal", label: "Formal", pill: "translate-x-[200%] bg-verdigris" },
+];
 
 const STAGE_ORDER: LoopStepView["stage"][] = [
   "PROPOSE",
@@ -23,11 +47,11 @@ const STAGE_ORDER: LoopStepView["stage"][] = [
   "LEAN_GATE",
 ];
 
-const STEP_TONE: Record<LoopStepView["status"], { text: string; bg: string; label: string }> = {
-  passed: { text: "text-verdigris", bg: "bg-verdigris", label: "passed" },
-  failed: { text: "text-vermilion", bg: "bg-vermilion", label: "failed" },
-  decomposed: { text: "text-iris", bg: "bg-iris", label: "decomposed" },
-  running: { text: "text-brass", bg: "bg-brass", label: "running" },
+const STEP_TONE: Record<LoopStepView["status"], { text: string; label: string }> = {
+  passed: { text: "text-verdigris", label: "passed" },
+  failed: { text: "text-vermilion", label: "failed" },
+  decomposed: { text: "text-iris", label: "decomposed" },
+  running: { text: "text-brass", label: "running" },
 };
 
 const FLOW_LABEL: Record<LoopStepView["stage"], string> = {
@@ -42,6 +66,12 @@ const STATUS_COLOR: Record<LoopStepView["status"], string> = {
   failed: "var(--color-vermilion)",
   decomposed: "var(--color-iris)",
   running: "var(--color-brass)",
+};
+
+const AGENT_TONE: Record<AgentWorkerResult["status"], { dot: string; text: string }> = {
+  passed: { dot: "bg-verdigris", text: "text-verdigris" },
+  failed: { dot: "bg-vermilion", text: "text-vermilion" },
+  killed: { dot: "bg-brass", text: "text-brass" },
 };
 
 /** Minimal 4-node schematic of the proof loop with the live stage lit up. */
@@ -63,7 +93,7 @@ function ProofFlow({
     activeIdx > -1 ? `${FLOW_LABEL[STAGE_ORDER[activeIdx]]}, ${status ?? "idle"}` : "idle";
 
   return (
-    <figure className="mt-6">
+    <figure>
       <div className="mb-1.5 flex items-baseline justify-between">
         <figcaption className="eyebrow">Proof flow</figcaption>
         <span className="font-mono text-[9.5px] tabular-nums text-paper-faint">
@@ -76,7 +106,6 @@ function ProofFlow({
         role="img"
         aria-label={`Proof flow: Atlas, Falsify, Split, Lean Gate. Current: ${activeLabel}`}
       >
-        {/* Loop-back arc: the gate feeds the atlas on the next pass */}
         <path
           d={`M ${xs[xs.length - 1]} ${CY - R - 3} C ${xs[xs.length - 1]} 2, ${xs[0]} 2, ${xs[0]} ${CY - R - 3}`}
           fill="none"
@@ -91,7 +120,6 @@ function ProofFlow({
           strokeWidth="1"
         />
 
-        {/* Connectors */}
         {xs.slice(0, -1).map((x, i) => {
           const done = activeIdx > i;
           const leadsIntoActive = activeIdx === i + 1;
@@ -119,7 +147,6 @@ function ProofFlow({
           );
         })}
 
-        {/* Nodes */}
         {STAGE_ORDER.map((stage, i) => {
           const isActive = i === activeIdx;
           const isPast = activeIdx > -1 && i < activeIdx;
@@ -174,16 +201,197 @@ function ProofFlow({
   );
 }
 
-function GateCheck({ ok, label, value }: { ok: boolean; label: string; value: string }) {
+function StepMeta({ step }: { step: LoopStepView }) {
+  const tone = STEP_TONE[step.status];
   return (
-    <div className="flex items-center justify-between gap-2 bg-ink-900 px-3 py-2">
-      <span className="text-[11.5px] text-paper-dim">{label}</span>
-      <span
-        className={`font-mono text-[11px] tabular-nums ${ok ? "text-verdigris" : "text-vermilion"}`}
-      >
-        {value}
-      </span>
+    <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px]">
+      <div className="flex items-baseline gap-2">
+        <span className="tabular-nums text-paper-faint">
+          {String(step.stepIndex + 1).padStart(2, "0")}
+        </span>
+        <span className="uppercase tracking-[0.12em] text-paper-dim">{step.stage}</span>
+        <span className={tone.text}>· {tone.label}</span>
+      </div>
+      <span className="tabular-nums text-paper-faint">{step.durationMs}ms</span>
     </div>
+  );
+}
+
+function EmptyStep() {
+  return (
+    <div className="border border-dashed border-rule px-5 py-8 text-center">
+      <Compass className="mx-auto mb-3 h-5 w-5 text-paper-faint" strokeWidth={1.4} />
+      <p className="font-serif text-[15px] italic leading-snug text-paper-dim">
+        Press <span className="not-italic text-brass">Run Loop</span> to watch each
+        stage explain itself here.
+      </p>
+    </div>
+  );
+}
+
+function NextSteps({
+  suggestions,
+  disabled,
+  onPick,
+}: {
+  suggestions: FollowUpSuggestion[];
+  disabled: boolean;
+  onPick: (s: FollowUpSuggestion) => void;
+}) {
+  return (
+    <section>
+      <div className="eyebrow mb-2 text-brass">What to try next</div>
+      <ul className="divide-y divide-rule border-y border-rule">
+        {suggestions.map((s) => (
+          <li key={s.id}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onPick(s)}
+              className="group flex w-full items-start gap-3 py-3 text-left transition disabled:opacity-40"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] leading-snug text-paper transition group-hover:text-brass-bright">
+                  {s.question}
+                </span>
+                <span className="mt-1 block text-[11.5px] leading-snug text-paper-mute">
+                  {s.whyItHelps}
+                </span>
+              </span>
+              <ArrowUpRight
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-faint transition group-hover:text-brass"
+                strokeWidth={1.6}
+              />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AgentFleetCard({
+  agents,
+  isRunning,
+  onRun,
+}: {
+  agents: AgentWorkerResult[];
+  isRunning: boolean;
+  onRun: () => void;
+}) {
+  return (
+    <section className="border border-rule bg-ink-900/60">
+      <div className="flex items-center justify-between border-b border-rule px-3 py-2">
+        <span className="eyebrow inline-flex items-center gap-1.5">
+          <Users className="h-3 w-3" strokeWidth={1.6} />
+          Parallel agents
+        </span>
+        <button
+          type="button"
+          onClick={onRun}
+          disabled={isRunning}
+          className="font-mono text-[10px] text-paper-mute transition hover:text-brass-bright disabled:opacity-40"
+        >
+          {isRunning ? "Running…" : "Run 3 Agents"}
+        </button>
+      </div>
+      <ul className="divide-y divide-rule">
+        {agents.map((a) => {
+          const tone = AGENT_TONE[a.status];
+          return (
+            <li key={a.id} className="px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} />
+                <span className="min-w-0 flex-1 truncate text-[12px] text-paper">{a.name}</span>
+                <span className={`font-mono text-[10px] ${tone.text}`}>{a.status}</span>
+                <span className="w-12 text-right font-mono text-[10px] tabular-nums text-paper-faint">
+                  {a.durationMs}ms
+                </span>
+              </div>
+              <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-paper-mute" title={a.finding}>
+                {a.finding}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function LeanGateSummary({ leanAudit }: { leanAudit: LeanAuditResult }) {
+  const checks = [
+    { label: "sorry", ok: !leanAudit.hasSorry, value: leanAudit.hasSorry ? "found" : "0" },
+    { label: "admit", ok: !leanAudit.hasAdmit, value: leanAudit.hasAdmit ? "found" : "0" },
+    {
+      label: "axioms",
+      ok: leanAudit.customAxioms.length === 0,
+      value: String(leanAudit.customAxioms.length),
+    },
+    {
+      label: "theorems",
+      ok: leanAudit.theorems.length > 0,
+      value: String(leanAudit.theorems.length),
+    },
+  ];
+
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between">
+        <span className="eyebrow">Lean gate</span>
+        <span
+          className={`font-mono text-[10px] uppercase tracking-[0.12em] ${
+            leanAudit.passed ? "text-verdigris" : "text-vermilion"
+          }`}
+        >
+          {leanAudit.passed ? "open" : "blocked"}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
+        {checks.map((c) => (
+          <span key={c.label} className="text-paper-mute">
+            {c.label}{" "}
+            <span className={`tabular-nums ${c.ok ? "text-verdigris" : "text-vermilion"}`}>
+              {c.value}
+            </span>
+          </span>
+        ))}
+      </div>
+      {leanAudit.diagnostics.length === 0 ? (
+        <p className="mt-2 font-mono text-[11px] leading-relaxed text-verdigris">
+          ✓ {leanAudit.summary}
+        </p>
+      ) : (
+        <ul className="mt-2.5 space-y-1.5">
+          {leanAudit.diagnostics.map((d, idx) => (
+            <li
+              key={`${d.code}-${idx}`}
+              className={`border-l-2 py-1 pl-2.5 font-mono text-[11px] leading-relaxed ${
+                d.severity === "error"
+                  ? "border-vermilion"
+                  : d.severity === "warning"
+                    ? "border-brass"
+                    : "border-glacier"
+              }`}
+            >
+              <span className="text-paper-faint tabular-nums">L{d.line}</span>{" "}
+              <span
+                className={
+                  d.severity === "error"
+                    ? "text-vermilion"
+                    : d.severity === "warning"
+                      ? "text-brass"
+                      : "text-glacier"
+                }
+              >
+                {d.code}
+              </span>
+              <div className="text-paper-dim">{d.message}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -191,23 +399,54 @@ export function UnderstandingMirrorPane({
   workspace,
   activeStep,
   leanAudit,
+  obstructions,
+  latestStatus,
+  agentFleet,
   isRunning,
   onCompileClockLock,
+  onFlowMathSubmit,
+  onAutoRepair,
+  onRunAgentFleet,
 }: UnderstandingMirrorPaneProps) {
-  const [viewMode, setViewMode] = useState<"plain" | "play" | "formal">("play");
-  const tone = activeStep ? STEP_TONE[activeStep.status] : null;
+  const [viewMode, setViewMode] = useState<ViewMode>("plain");
   const activeStageIdx = activeStep ? STAGE_ORDER.indexOf(activeStep.stage) : -1;
+
+  const suggestions = useMemo(
+    () =>
+      generateFollowUpQuestions({
+        leanAudit,
+        obstructions,
+        latestStatus,
+        workspaceSlug: workspace.slug,
+      }),
+    [leanAudit, obstructions, latestStatus, workspace.slug]
+  );
+
+  const runSuggestion = (s: FollowUpSuggestion) => {
+    switch (s.action.kind) {
+      case "flowmath":
+        onFlowMathSubmit(s.action.prompt);
+        break;
+      case "repair":
+        onAutoRepair();
+        break;
+      case "switch_play":
+        setViewMode("play");
+        break;
+      case "run_fleet":
+        onRunAgentFleet();
+        break;
+    }
+  };
+
+  const activeTab = VIEW_TABS.find((t) => t.id === viewMode) ?? VIEW_TABS[0];
 
   return (
     <aside className="flex h-full min-h-[480px] flex-col overflow-hidden border-l border-rule bg-ink-925">
-      {/* Header + toggle */}
-      <div className="flex items-end justify-between gap-2 border-b border-rule px-5 pb-3 pt-4">
-        <div>
-          <div className="eyebrow text-glacier">Understanding mirror</div>
-          <h2 className="mt-1 font-display text-[22px] leading-none text-paper">
-            What&apos;s Happening
-          </h2>
-        </div>
+      <div className="flex items-center justify-between gap-2 border-b border-rule px-5 py-3">
+        <h2 className="font-display text-[18px] leading-none text-paper">
+          What&apos;s happening
+        </h2>
         <div
           role="tablist"
           aria-label="Explanation mode"
@@ -215,256 +454,121 @@ export function UnderstandingMirrorPane({
         >
           <span
             aria-hidden="true"
-            className={`absolute inset-y-0.5 left-0.5 w-[calc(33.333%-2px)] transition-transform duration-300 ease-out ${
-              viewMode === "plain"
-                ? "translate-x-0 bg-paper"
-                : viewMode === "play"
-                  ? "translate-x-full bg-brass"
-                  : "translate-x-[200%] bg-verdigris"
-            }`}
+            className={`absolute inset-y-0.5 left-0.5 w-[calc(33.333%-2px)] transition-transform duration-300 ease-out ${activeTab.pill}`}
           />
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "plain"}
-            onClick={() => setViewMode("plain")}
-            className={`relative z-10 px-2 py-1 font-medium transition ${
-              viewMode === "plain" ? "text-ink-950" : "text-paper-mute hover:text-paper"
-            }`}
-          >
-            Plain
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "play"}
-            onClick={() => setViewMode("play")}
-            className={`relative z-10 px-2 py-1 font-medium transition ${
-              viewMode === "play" ? "text-ink-950" : "text-paper-mute hover:text-paper"
-            }`}
-          >
-            Play
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "formal"}
-            onClick={() => setViewMode("formal")}
-            className={`relative z-10 px-2 py-1 font-medium transition ${
-              viewMode === "formal" ? "text-ink-950" : "text-paper-mute hover:text-paper"
-            }`}
-          >
-            Formal
-          </button>
+          {VIEW_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === t.id}
+              onClick={() => setViewMode(t.id)}
+              className={`relative z-10 px-2.5 py-1 font-medium transition ${
+                viewMode === t.id ? "text-ink-950" : "text-paper-mute hover:text-paper"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-5">
-        {viewMode === "play" && (
-          <div className="mb-6">
-            <LilaPlayBoard
-              isRunning={isRunning}
-              onCompileClockLock={onCompileClockLock}
-            />
-          </div>
-        )}
-        {/* Goal epigraph */}
-        <figure className="relative pl-4">
-          <span className="absolute inset-y-1 left-0 w-px bg-brass" />
-          <figcaption className="eyebrow mb-1.5 text-brass">The goal, in plain English</figcaption>
-          <blockquote className="font-serif text-[17px] font-light italic leading-[1.45] text-paper">
-            {workspace.goalPlain}
-          </blockquote>
-          <div className="mt-2 font-mono text-[10px] text-paper-faint">
-            {workspace.domain} · {workspace.difficulty}
-          </div>
-        </figure>
+      <div className="flex-1 overflow-y-auto px-5 pb-10 pt-6">
+        {viewMode === "plain" && (
+          <div className="space-y-8">
+            <figure className="relative pl-4">
+              <span className="absolute inset-y-1 left-0 w-px bg-brass" />
+              <figcaption className="eyebrow mb-1.5 text-brass">The goal</figcaption>
+              <blockquote className="font-serif text-[16px] font-light italic leading-[1.5] text-paper">
+                {workspace.goalPlain}
+              </blockquote>
+            </figure>
 
-        {/* Proof flow schematic: where we are in the loop */}
-        <ProofFlow activeIdx={activeStageIdx} status={activeStep?.status ?? null} />
-
-        {/* Active step */}
-        {activeStep && tone ? (
-          <article key={activeStep.id} className="mt-6">
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-display text-[34px] leading-none text-paper-faint tabular-nums">
-                  {String(activeStep.stepIndex + 1).padStart(2, "0")}
-                </span>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-paper-dim">
-                  {activeStep.stage}
-                </span>
-                <span className={`font-mono text-[10.5px] ${tone.text}`}>
-                  · {tone.label}
-                </span>
-              </div>
-              <span className="font-mono text-[10px] text-paper-mute tabular-nums">
-                {activeStep.durationMs}ms
-              </span>
-            </div>
-
-            <h3 className="mt-3 font-display text-[23px] leading-[1.15] text-paper">
-              {activeStep.plainTitle}
-            </h3>
-
-            {viewMode === "plain" ? (
-              <>
-                <p className="mt-3 font-serif text-[15px] leading-[1.6] text-paper-dim">
+            {activeStep ? (
+              <article key={activeStep.id}>
+                <StepMeta step={activeStep} />
+                <h3 className="mt-2.5 font-display text-[21px] leading-[1.2] text-paper">
+                  {activeStep.plainTitle}
+                </h3>
+                <p className="mt-2.5 font-serif text-[14.5px] leading-[1.6] text-paper-dim">
                   {activeStep.plainExplanation}
                 </p>
-
-                <aside className="mt-5 border border-rule bg-ink-900 px-4 py-3.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-display text-[18px] leading-none text-brass">※</span>
-                    <span className="eyebrow text-brass">Intuition</span>
-                  </div>
-                  <p className="mt-2 font-serif text-[14.5px] italic leading-[1.55] text-paper">
-                    {activeStep.mirrorAnalogy}
-                  </p>
-                </aside>
-              </>
+                <p className="mt-4 border-l border-rule-strong pl-3 font-serif text-[14px] italic leading-[1.55] text-paper">
+                  <span className="eyebrow mb-1 block not-italic text-brass">Intuition</span>
+                  {activeStep.mirrorAnalogy}
+                </p>
+              </article>
             ) : (
-              <div className="mt-4 border border-rule bg-ink-950">
-                <div className="flex items-center justify-between border-b border-rule px-3 py-1.5">
-                  <span className="eyebrow">stdout</span>
-                  <span className="font-mono text-[10px] text-paper-faint">
-                    step_{activeStep.stepIndex + 1}.log
-                  </span>
-                </div>
-                <pre className="overflow-x-auto whitespace-pre-wrap p-3 font-mono text-[11.5px] leading-[1.65] text-verdigris">
-                  {activeStep.formalOutput}
-                </pre>
-              </div>
+              <EmptyStep />
             )}
 
-            {activeStep.countermodelWitness && (
-              <div className="crop-marks mt-5 border border-vermilion/35 bg-vermilion/[0.05] px-4 py-3">
-                <div className="eyebrow text-vermilion">Countermodel / surrogate witness</div>
-                <code className="mt-1.5 block text-[13px] text-paper">
-                  {activeStep.countermodelWitness}
-                </code>
-              </div>
-            )}
+            <NextSteps suggestions={suggestions} disabled={isRunning} onPick={runSuggestion} />
 
-            {(activeStep.goalBefore || activeStep.goalAfter) && (
-              <div className="mt-5">
-                <div className="eyebrow mb-2">Goal state</div>
-                <div className="border border-rule bg-ink-950 font-mono text-[11.5px] leading-relaxed">
-                  {activeStep.goalBefore && (
-                    <div className="flex gap-3 px-3 py-2 text-paper-mute">
-                      <span className="select-none text-paper-faint">before</span>
-                      <span className="min-w-0 break-words">
-                        <span className="text-iris">⊢ </span>
-                        {activeStep.goalBefore}
-                      </span>
-                    </div>
-                  )}
-                  {activeStep.goalBefore && activeStep.goalAfter && (
-                    <div className="flex items-center gap-2 border-y border-dashed border-rule px-3 py-0.5 text-paper-faint">
-                      <ArrowDown className="h-3 w-3" strokeWidth={1.5} />
-                    </div>
-                  )}
-                  {activeStep.goalAfter && (
-                    <div className="flex gap-3 bg-verdigris/[0.05] px-3 py-2 text-verdigris">
-                      <span className="select-none text-paper-faint">after&nbsp;</span>
-                      <span className="min-w-0 break-words">
-                        <span className="text-iris">⊢ </span>
-                        {activeStep.goalAfter}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
+            {agentFleet.length > 0 && (
+              <AgentFleetCard agents={agentFleet} isRunning={isRunning} onRun={onRunAgentFleet} />
             )}
-          </article>
-        ) : (
-          <div className="mt-6 border border-dashed border-rule px-5 py-8 text-center">
-            <Compass className="mx-auto mb-3 h-5 w-5 text-paper-faint" strokeWidth={1.4} />
-            <p className="font-serif text-[15px] italic leading-snug text-paper-dim">
-              Press <span className="not-italic text-brass">Run Loop</span> to
-              watch each stage explain itself here.
-            </p>
           </div>
         )}
 
-        {/* Lean Gate diagnostics */}
-        <section className="mt-8">
-          <div className="mb-2.5 flex items-baseline justify-between border-b border-rule pb-2">
-            <h3 className="font-display text-[18px] leading-none text-paper">
-              Live Lean 4 Gate
-            </h3>
-            <span
-              className={`font-mono text-[10px] uppercase tracking-[0.12em] ${
-                leanAudit.passed ? "text-verdigris" : "text-vermilion"
-              }`}
-            >
-              {leanAudit.passed ? "open" : "blocked"}
-            </span>
+        {viewMode === "play" && (
+          <div className="py-2">
+            <LilaPlayBoard isRunning={isRunning} onCompileClockLock={onCompileClockLock} />
           </div>
+        )}
 
-          <div className="grid grid-cols-2 gap-px border border-rule bg-rule">
-            <GateCheck ok={!leanAudit.hasSorry} label="sorry" value={leanAudit.hasSorry ? "found" : "0"} />
-            <GateCheck ok={!leanAudit.hasAdmit} label="admit" value={leanAudit.hasAdmit ? "found" : "0"} />
-            <GateCheck
-              ok={leanAudit.customAxioms.length === 0}
-              label="custom axioms"
-              value={String(leanAudit.customAxioms.length)}
-            />
-            <GateCheck
-              ok={leanAudit.theorems.length > 0}
-              label="theorems"
-              value={String(leanAudit.theorems.length)}
-            />
-          </div>
+        {viewMode === "formal" && (
+          <div className="space-y-8">
+            {activeStep ? (
+              <article key={activeStep.id}>
+                <StepMeta step={activeStep} />
+                <pre className="mt-3 overflow-x-auto whitespace-pre-wrap border border-rule bg-ink-950 p-3 font-mono text-[11.5px] leading-[1.65] text-verdigris">
+                  {activeStep.formalOutput}
+                </pre>
 
-          {leanAudit.diagnostics.length === 0 ? (
-            <p className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-verdigris">
-              <span className="font-mono">✓</span>
-              <span>{leanAudit.summary}</span>
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {leanAudit.diagnostics.map((d, idx) => (
-                <li
-                  key={`${d.code}-${idx}`}
-                  className={`flex gap-3 border-l-2 bg-ink-900 py-2 pl-3 pr-3 ${
-                    d.severity === "error"
-                      ? "border-vermilion"
-                      : d.severity === "warning"
-                        ? "border-brass"
-                        : "border-glacier"
-                  }`}
-                >
-                  <span className="shrink-0 pt-px font-mono text-[10.5px] text-paper-mute tabular-nums">
-                    L{d.line}
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`font-mono text-[11px] ${
-                        d.severity === "error"
-                          ? "text-vermilion"
-                          : d.severity === "warning"
-                            ? "text-brass"
-                            : "text-glacier"
-                      }`}
-                    >
-                      {d.code}
-                    </div>
-                    <p
-                      className={`mt-1 leading-relaxed text-paper-dim ${
-                        viewMode === "plain"
-                          ? "font-serif text-[13.5px]"
-                          : "font-mono text-[11px]"
-                      }`}
-                    >
-                      {viewMode === "plain" ? d.plainEnglish : d.message}
-                    </p>
+                {activeStep.countermodelWitness && (
+                  <div className="mt-3 font-mono text-[11.5px]">
+                    <span className="text-vermilion">witness </span>
+                    <span className="text-paper">{activeStep.countermodelWitness}</span>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                )}
+
+                {(activeStep.goalBefore || activeStep.goalAfter) && (
+                  <div className="mt-3 border border-rule bg-ink-950 font-mono text-[11.5px] leading-relaxed">
+                    {activeStep.goalBefore && (
+                      <div className="flex gap-3 px-3 py-2 text-paper-mute">
+                        <span className="select-none text-paper-faint">before</span>
+                        <span className="min-w-0 break-words">
+                          <span className="text-iris">⊢ </span>
+                          {activeStep.goalBefore}
+                        </span>
+                      </div>
+                    )}
+                    {activeStep.goalBefore && activeStep.goalAfter && (
+                      <div className="flex items-center border-y border-dashed border-rule px-3 py-0.5 text-paper-faint">
+                        <ArrowDown className="h-3 w-3" strokeWidth={1.5} />
+                      </div>
+                    )}
+                    {activeStep.goalAfter && (
+                      <div className="flex gap-3 px-3 py-2 text-verdigris">
+                        <span className="select-none text-paper-faint">after&nbsp;</span>
+                        <span className="min-w-0 break-words">
+                          <span className="text-iris">⊢ </span>
+                          {activeStep.goalAfter}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            ) : (
+              <EmptyStep />
+            )}
+
+            <ProofFlow activeIdx={activeStageIdx} status={activeStep?.status ?? null} />
+
+            <LeanGateSummary leanAudit={leanAudit} />
+          </div>
+        )}
       </div>
     </aside>
   );

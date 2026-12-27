@@ -145,6 +145,15 @@ const STAGES = [
   },
 ];
 
+const presetPrompt = (labelPrefix: string, fallback: string) =>
+  FLOWMATH_PRESETS.find((p) => p.label.startsWith(labelPrefix))?.prompt ?? fallback;
+
+const QUICK_CHIPS = [
+  { label: "Mod 8", prompt: presetPrompt("Lift to 3 squares", "Scan mod 8 for three squares") },
+  { label: "Kill Euler", prompt: presetPrompt("Kill Euler", "Test Euler's prime polynomial n^2 + n + 41") },
+  { label: "Inject sorry", prompt: presetPrompt("Inject sorry", "Inject sorry to trigger auto-decomposition") },
+];
+
 const TABS: {
   id: EditorTab;
   label: string;
@@ -266,49 +275,48 @@ export function CodeEditorPane({
       </div>
 
       {/* FlowMath Interactive Play Bar */}
-      <div className="border-b border-rule bg-ink-900/90 px-4 py-2">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!flowInput.trim() || isRunning) return;
-            onFlowMathSubmit(flowInput.trim());
-            setFlowInput("");
-          }}
-          className="flex items-center gap-2"
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!flowInput.trim() || isRunning) return;
+          onFlowMathSubmit(flowInput.trim());
+          setFlowInput("");
+        }}
+        className="flex items-center gap-2.5 border-b border-rule bg-ink-925 px-4 py-1.5"
+      >
+        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] text-brass">
+          <Sparkles className="h-3 w-3" strokeWidth={1.6} />
+          FlowMath
+        </span>
+        <input
+          value={flowInput}
+          onChange={(e) => setFlowInput(e.target.value)}
+          disabled={isRunning}
+          placeholder="Type a claim, e.g. 2*(a+b) = 2*a+2*b"
+          aria-label="FlowMath claim"
+          className="min-w-0 flex-1 bg-transparent py-1 font-mono text-[11.5px] text-paper placeholder:text-paper-faint focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={isRunning || !flowInput.trim()}
+          className="shrink-0 rounded-sm border border-brass/50 px-2.5 py-0.5 font-mono text-[10.5px] text-brass-bright transition hover:bg-brass/10 disabled:opacity-40"
         >
-          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-brass">
-            <Sparkles className="h-3 w-3" />
-            FlowMath
-          </span>
-          <input
-            value={flowInput}
-            onChange={(e) => setFlowInput(e.target.value)}
-            disabled={isRunning}
-            placeholder="Type any claim or move: e.g. 2*(a+b) = 2*a+2*b, a+b = a+2*b, mod 8..."
-            className="min-w-0 flex-1 border-b border-rule-strong bg-transparent py-1 font-mono text-[11.5px] text-paper placeholder:text-paper-faint focus:border-brass focus:outline-none"
-          />
+          Test
+        </button>
+        <span className="h-4 w-px shrink-0 bg-rule" />
+        {QUICK_CHIPS.map((chip) => (
           <button
-            type="submit"
-            disabled={isRunning || !flowInput.trim()}
-            className="shrink-0 rounded-sm border border-brass/50 bg-brass/10 px-2.5 py-1 font-mono text-[10.5px] font-medium text-brass-bright transition hover:bg-brass/20 disabled:opacity-40"
+            key={chip.label}
+            type="button"
+            disabled={isRunning}
+            onClick={() => onFlowMathSubmit(chip.prompt)}
+            title={chip.prompt}
+            className="shrink-0 whitespace-nowrap font-mono text-[10px] text-paper-mute transition hover:text-brass-bright disabled:opacity-40"
           >
-            Test &amp; Prove
+            {chip.label}
           </button>
-        </form>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {FLOWMATH_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              disabled={isRunning}
-              onClick={() => onFlowMathSubmit(preset.prompt)}
-              className="rounded-sm border border-rule bg-ink-950/70 px-2 py-0.5 font-mono text-[10px] text-paper-dim transition hover:border-brass/50 hover:text-brass-bright disabled:opacity-40"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        ))}
+      </form>
 
       {/* Body */}
       {tab === "loop" ? (
