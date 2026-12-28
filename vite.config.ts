@@ -337,5 +337,6 @@ function localKernelVerifierPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.GITHUB_ACTIONS ? "/flowmath/" : "/",
   plugins: [react(), tailwindcss(), localKernelVerifierPlugin()],
 });

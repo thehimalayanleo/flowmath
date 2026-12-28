@@ -3,9 +3,9 @@
 - **Project:** FlowMath
 - **Event:** Build Break
 - **What it does:** Realtime Lean 4 and proof-loop IDE with a plain-English understanding mirror, micro-world falsification, and failure-driven stage decomposition.
-- **Live app:** not deployed
+- **Live app:** https://thehimalayanleo.github.io/flowmath/
 - **Repo:** https://github.com/thehimalayanleo/flowmath
-- **Frontend:** not deployed
+- **Frontend:** https://thehimalayanleo.github.io/flowmath/ (GitHub Pages)
 - **Convex deployment:** not deployed
 - **Components:** none
 - **Partner stack:** convex, daytona, mastra
