@@ -18,18 +18,21 @@ export function App() {
   const [showLedger, setShowLedger] = useState(false);
   const store = useWorkspaceStore();
 
-  const activeStep =
-    store.steps[store.activeStepIdx] ?? store.steps[0] ?? null;
+  const clampedStepIdx =
+    store.steps.length > 0
+      ? Math.min(store.activeStepIdx, store.steps.length - 1)
+      : 0;
+  const activeStep = store.steps[clampedStepIdx] ?? null;
 
   const handleStepNext = () => {
     if (store.steps.length === 0) {
       void store.runLoop();
       return;
     }
-    store.setActiveStepIdx((store.activeStepIdx + 1) % store.steps.length);
+    store.setActiveStepIdx((clampedStepIdx + 1) % store.steps.length);
   };
 
-  const handleCopyOrchestratorBrief = async () => {
+  const handleCopyOrchestratorBrief = async (): Promise<boolean> => {
     const followUps = generateFollowUpQuestions({
       leanAudit: store.leanAudit,
       obstructions: store.obstructions,
@@ -45,7 +48,24 @@ export function App() {
       agentFleet: store.agentFleet,
       followUps,
     });
-    await navigator.clipboard.writeText(brief);
+    try {
+      await navigator.clipboard.writeText(brief);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = brief;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
   };
 
   return (
@@ -69,7 +89,7 @@ export function App() {
 
       <LoopTimelineBar
         steps={store.steps}
-        activeStepIdx={store.activeStepIdx}
+        activeStepIdx={clampedStepIdx}
         onSelectStep={store.setActiveStepIdx}
       />
 

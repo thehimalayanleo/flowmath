@@ -327,7 +327,7 @@ const leanGateStep = createStep({
 });
 
 export const proofLoopWorkflow = createWorkflow({
-  id: "proofloop-4stage-workflow",
+  id: "flowmath-4stage-workflow",
   inputSchema: z.custom<ProofLoopInput>(),
   outputSchema: z.custom<ProofLoopResult>(),
 })

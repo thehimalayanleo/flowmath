@@ -75,20 +75,29 @@ export function ProofReelModal({ open, onClose, data }: ProofReelModalProps) {
 
     try {
       const stream = canvas.captureStream(30);
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-        ? "video/webm;codecs=vp9"
-        : "video/webm";
-      const recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 4_500_000,
-      });
+      const candidates = [
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm",
+        "video/mp4",
+      ];
+      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m));
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType
+          ? { mimeType, videoBitsPerSecond: 4_500_000 }
+          : { videoBitsPerSecond: 4_500_000 }
+      );
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
       };
 
+      const resolvedType = mimeType ?? recorder.mimeType ?? "video/webm";
+      const ext = resolvedType.includes("mp4") ? "mp4" : "webm";
+
       const done = new Promise<Blob>((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+        recorder.onstop = () => resolve(new Blob(chunks, { type: resolvedType }));
       });
 
       recorder.start();
@@ -114,10 +123,10 @@ export function ProofReelModal({ open, onClose, data }: ProofReelModalProps) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `flowmath-${data.workspace.slug}-${aspect.replace(":", "x")}.webm`;
+      a.download = `flowmath-${data.workspace.slug}-${aspect.replace(":", "x")}.${ext}`;
       a.click();
-      URL.revokeObjectURL(url);
-      setStatusMsg("Proof Reel downloaded (.webm)!");
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatusMsg(`Proof Reel downloaded (.${ext})!`);
     } catch (err) {
       setStatusMsg(
         `Export failed: ${err instanceof Error ? err.message : String(err)}`

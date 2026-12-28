@@ -2,10 +2,22 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { DEFAULT_LOOP_CONFIG, STARTER_WORKSPACES } from "./lib/starters";
 
+const STARTER_ORDER = new Map<string, number>(
+  STARTER_WORKSPACES.map((s, idx) => [s.slug, idx])
+);
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    return await ctx.db.query("workspaces").order("desc").collect();
+    const all = await ctx.db.query("workspaces").order("desc").collect();
+    return all.sort((a, b) => {
+      const ia = STARTER_ORDER.get(a.slug);
+      const ib = STARTER_ORDER.get(b.slug);
+      if (ia === undefined && ib === undefined) return b.createdAt - a.createdAt;
+      if (ia === undefined) return -1;
+      if (ib === undefined) return 1;
+      return ia - ib;
+    });
   },
 });
 
@@ -184,6 +196,7 @@ export const createCustom = mutation({
 export const updateCode = mutation({
   args: {
     workspaceId: v.id("workspaces"),
+    goalPlain: v.optional(v.string()),
     leanCode: v.optional(v.string()),
     falsifierCode: v.optional(v.string()),
     loopConfig: v.optional(
@@ -199,6 +212,7 @@ export const updateCode = mutation({
   },
   handler: async (ctx, args) => {
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
+    if (args.goalPlain !== undefined) patch.goalPlain = args.goalPlain;
     if (args.leanCode !== undefined) patch.leanCode = args.leanCode;
     if (args.falsifierCode !== undefined) patch.falsifierCode = args.falsifierCode;
     if (args.loopConfig !== undefined) patch.loopConfig = args.loopConfig;

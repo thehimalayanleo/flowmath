@@ -9,6 +9,7 @@ import {
 } from "../../convex/lib/starters";
 import { auditLeanSource, matchesObstruction } from "../../convex/lib/leanGate";
 import {
+  simulatePythonFalsifier,
   synthesizeFlowMathMove,
   synthesizeModularClockProof,
 } from "../../convex/lib/flowMath";
@@ -84,6 +85,21 @@ function useConvexWorkspaceStore() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeStepIdx, setActiveStepIdx] = useState<number>(0);
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [convexAgentFleet, setConvexAgentFleet] = useState<AgentWorkerResult[]>(
+    []
+  );
+  const [transientStep, setTransientStep] = useState<LoopStepView | null>(null);
+  const [draft, setDraft] = useState<{
+    workspaceId: string;
+    leanCode?: string;
+    falsifierCode?: string;
+  } | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPatchRef = useRef<{
+    workspaceId: Id<"workspaces">;
+    leanCode?: string;
+    falsifierCode?: string;
+  } | null>(null);
 
   // Auto-seed starter workspaces once if the Convex deployment is empty
   useEffect(() => {
@@ -93,9 +109,17 @@ function useConvexWorkspaceStore() {
       !seededRef.current
     ) {
       seededRef.current = true;
-      void seedStarters({});
+      void seedStarters({}).catch(() => {
+        seededRef.current = false;
+      });
     }
   }, [convexWorkspaces, seedStarters]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, []);
 
   const isConvexConnected =
     convexWorkspaces !== undefined && convexWorkspaces.length > 0;
@@ -111,6 +135,43 @@ function useConvexWorkspaceStore() {
   const fullConvex = useQuery(
     api.workspaces.getFull,
     activeConvexId ? { workspaceId: activeConvexId } : "skip"
+  );
+
+  const flushDraft = useCallback(async () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const pending = pendingPatchRef.current;
+    if (!pending) return;
+    pendingPatchRef.current = null;
+    try {
+      await updateCodeMut(pending);
+    } catch {
+      // Keep UI responsive if Convex momentarily drops
+    }
+  }, [updateCodeMut]);
+
+  const scheduleCodeSync = useCallback(
+    (
+      workspaceId: Id<"workspaces">,
+      patch: { leanCode?: string; falsifierCode?: string }
+    ) => {
+      const prev = pendingPatchRef.current;
+      pendingPatchRef.current =
+        prev && prev.workspaceId === workspaceId
+          ? { ...prev, ...patch }
+          : { workspaceId, ...patch };
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        const toSend = pendingPatchRef.current;
+        if (!toSend) return;
+        pendingPatchRef.current = null;
+        void updateCodeMut(toSend).catch(() => {});
+      }, 350);
+    },
+    [updateCodeMut]
   );
 
   const workspaces: WorkspaceView[] = useMemo(() => {
@@ -131,6 +192,11 @@ function useConvexWorkspaceStore() {
     }));
   }, [convexWorkspaces, local.workspaces]);
 
+  const activeDraft =
+    fullConvex && draft && draft.workspaceId === fullConvex.workspace._id
+      ? draft
+      : null;
+
   const activeWorkspace: WorkspaceView = fullConvex
     ? {
         id: fullConvex.workspace._id,
@@ -140,8 +206,9 @@ function useConvexWorkspaceStore() {
         domain: fullConvex.workspace.domain,
         summary: fullConvex.workspace.summary,
         goalPlain: fullConvex.workspace.goalPlain,
-        leanCode: fullConvex.workspace.leanCode,
-        falsifierCode: fullConvex.workspace.falsifierCode,
+        leanCode: activeDraft?.leanCode ?? fullConvex.workspace.leanCode,
+        falsifierCode:
+          activeDraft?.falsifierCode ?? fullConvex.workspace.falsifierCode,
         loopConfig: fullConvex.workspace.loopConfig,
       }
     : local.activeWorkspace;
@@ -178,7 +245,7 @@ function useConvexWorkspaceStore() {
       }
     : local.latestRun;
 
-  const steps: LoopStepView[] = fullConvex
+  const baseSteps: LoopStepView[] = fullConvex
     ? fullConvex.steps.map((s) => ({
         id: s._id,
         stepIndex: s.stepIndex,
@@ -195,6 +262,10 @@ function useConvexWorkspaceStore() {
       }))
     : local.steps;
 
+  const steps: LoopStepView[] = transientStep
+    ? [...baseSteps, { ...transientStep, stepIndex: baseSteps.length }]
+    : baseSteps;
+
   const leanAudit = useMemo(
     () => auditLeanSource(activeWorkspace.leanCode),
     [activeWorkspace.leanCode]
@@ -206,10 +277,14 @@ function useConvexWorkspaceStore() {
         local.selectWorkspace(id);
         return;
       }
+      void flushDraft();
+      setDraft(null);
+      setTransientStep(null);
+      setConvexAgentFleet([]);
       setSelectedId(id);
       setActiveStepIdx(0);
     },
-    [isConvexConnected, local]
+    [flushDraft, isConvexConnected, local]
   );
 
   const updateLeanCode = useCallback(
@@ -218,9 +293,15 @@ function useConvexWorkspaceStore() {
         local.updateLeanCode(leanCode);
         return;
       }
-      void updateCodeMut({ workspaceId: activeConvexId, leanCode });
+      setDraft((prev) => ({
+        workspaceId: activeConvexId,
+        falsifierCode:
+          prev?.workspaceId === activeConvexId ? prev.falsifierCode : undefined,
+        leanCode,
+      }));
+      scheduleCodeSync(activeConvexId, { leanCode });
     },
-    [activeConvexId, local, updateCodeMut]
+    [activeConvexId, local, scheduleCodeSync]
   );
 
   const updateFalsifierCode = useCallback(
@@ -229,9 +310,15 @@ function useConvexWorkspaceStore() {
         local.updateFalsifierCode(falsifierCode);
         return;
       }
-      void updateCodeMut({ workspaceId: activeConvexId, falsifierCode });
+      setDraft((prev) => ({
+        workspaceId: activeConvexId,
+        leanCode:
+          prev?.workspaceId === activeConvexId ? prev.leanCode : undefined,
+        falsifierCode,
+      }));
+      scheduleCodeSync(activeConvexId, { falsifierCode });
     },
-    [activeConvexId, local, updateCodeMut]
+    [activeConvexId, local, scheduleCodeSync]
   );
 
   const updateLoopConfig = useCallback(
@@ -243,7 +330,7 @@ function useConvexWorkspaceStore() {
       void updateCodeMut({
         workspaceId: activeConvexId,
         loopConfig: { ...activeWorkspace.loopConfig, ...patch },
-      });
+      }).catch(() => {});
     },
     [activeConvexId, activeWorkspace.loopConfig, local, updateCodeMut]
   );
@@ -261,13 +348,13 @@ function useConvexWorkspaceStore() {
         pattern: obs.pattern || obs.title,
         witness: obs.witness || "Manual countermodel",
         reason: obs.reason || "Recorded in Obstruction Atlas.",
-      });
+      }).catch(() => {});
     },
     [activeConvexId, addObstructionMut, local]
   );
 
   const createCustomWorkspace = useCallback(
-    (draft: {
+    (draftWs: {
       title: string;
       domain: string;
       goalPlain: string;
@@ -275,15 +362,21 @@ function useConvexWorkspaceStore() {
       falsifierCode: string;
     }) => {
       if (!isConvexConnected) {
-        local.createCustomWorkspace(draft);
+        local.createCustomWorkspace(draftWs);
         return;
       }
-      void createCustomMut(draft).then((newId) => {
-        setSelectedId(newId);
-        setActiveStepIdx(0);
-      });
+      void flushDraft();
+      setDraft(null);
+      setTransientStep(null);
+      setConvexAgentFleet([]);
+      void createCustomMut(draftWs)
+        .then((newId) => {
+          setSelectedId(newId);
+          setActiveStepIdx(0);
+        })
+        .catch(() => {});
     },
-    [createCustomMut, isConvexConnected, local]
+    [createCustomMut, flushDraft, isConvexConnected, local]
   );
 
   const runLoop = useCallback(
@@ -293,17 +386,35 @@ function useConvexWorkspaceStore() {
         return;
       }
       setIsRunning(true);
+      setTransientStep(null);
       try {
+        await flushDraft();
         const res = await executeLoopAction({
           workspaceId: activeConvexId,
           candidateIdea,
         });
+        setDraft(null);
         setActiveStepIdx(Math.max(0, res.stepCount - 1));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setTransientStep({
+          id: `convex-err-${Date.now()}`,
+          stepIndex: baseSteps.length,
+          stage: "LEAN_GATE",
+          status: "failed",
+          durationMs: 10,
+          formalOutput: `Convex loop execution failed: ${msg}`,
+          plainTitle: "Could not complete live Convex run",
+          plainExplanation:
+            "The live Convex action returned an error. Check your network or deployment logs and try Run Loop again.",
+          mirrorAnalogy: "The cloud bench dropped the connection mid-check.",
+        });
+        setActiveStepIdx(baseSteps.length);
       } finally {
         setIsRunning(false);
       }
     },
-    [activeConvexId, executeLoopAction, local]
+    [activeConvexId, baseSteps.length, executeLoopAction, flushDraft, local]
   );
 
   const applyFlowMathPrompt = useCallback(
@@ -313,11 +424,26 @@ function useConvexWorkspaceStore() {
         return;
       }
       const synth = synthesizeFlowMathMove(prompt, activeWorkspace.leanCode);
-      await updateCodeMut({
+      setDraft({
         workspaceId: activeConvexId,
         leanCode: synth.leanCode,
         falsifierCode: synth.falsifierCode,
       });
+      pendingPatchRef.current = null;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      try {
+        await updateCodeMut({
+          workspaceId: activeConvexId,
+          goalPlain: synth.goalPlain,
+          leanCode: synth.leanCode,
+          falsifierCode: synth.falsifierCode,
+        });
+      } catch {
+        // Let runLoop surface any connectivity error
+      }
       await runLoop();
     },
     [activeConvexId, activeWorkspace.leanCode, local, runLoop, updateCodeMut]
@@ -334,11 +460,26 @@ function useConvexWorkspaceStore() {
         forbiddenResidue,
         numSquares
       );
-      await updateCodeMut({
+      setDraft({
         workspaceId: activeConvexId,
         leanCode: synth.leanCode,
         falsifierCode: synth.falsifierCode,
       });
+      pendingPatchRef.current = null;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      try {
+        await updateCodeMut({
+          workspaceId: activeConvexId,
+          goalPlain: synth.goalPlain,
+          leanCode: synth.leanCode,
+          falsifierCode: synth.falsifierCode,
+        });
+      } catch {
+        // Let runLoop surface any connectivity error
+      }
       await runLoop();
     },
     [activeConvexId, local, runLoop, updateCodeMut]
@@ -351,34 +492,171 @@ function useConvexWorkspaceStore() {
     }
     setIsRunning(true);
     try {
+      await flushDraft();
       const resp = await fetch("/api/repair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ leanCode: activeWorkspace.leanCode }),
       });
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          repaired: boolean;
-          repairedCode: string | null;
-        };
-        if (data.repaired && data.repairedCode) {
-          await updateCodeMut({
-            workspaceId: activeConvexId,
-            leanCode: data.repairedCode,
-          });
-          await runLoop();
-        }
+      if (!resp.ok) {
+        setTransientStep({
+          id: `repair-unavail-${Date.now()}`,
+          stepIndex: baseSteps.length,
+          stage: "LEAN_GATE",
+          status: "failed",
+          durationMs: 5,
+          formalOutput: `Auto-Repair endpoint unavailable (HTTP ${resp.status}). Run locally via \`npm run dev\` with Lean 4 installed.`,
+          plainTitle: "Auto-Repair requires a live Lean 4 kernel",
+          plainExplanation:
+            "This hosted deployment does not expose a local `/api/repair` Lean 4 binary. Run `npm run dev` locally with Lean 4 installed for multi-round tactic repair.",
+          mirrorAnalogy: "No local Lean repair bench is attached to this static host.",
+        });
+        setActiveStepIdx(baseSteps.length);
+        return;
       }
+
+      const data = (await resp.json()) as {
+        repaired: boolean;
+        repairedCode: string | null;
+        attempts: Array<{
+          round: number;
+          strategy: string;
+          ok: boolean;
+          durationMs: number;
+          errorSnippet?: string;
+        }>;
+      };
+
+      if (data.repaired && data.repairedCode) {
+        setDraft({ workspaceId: activeConvexId, leanCode: data.repairedCode });
+        await updateCodeMut({
+          workspaceId: activeConvexId,
+          leanCode: data.repairedCode,
+        });
+        setIsRunning(false);
+        await runLoop();
+        return;
+      }
+
+      const logText = data.attempts
+        .map(
+          (a) =>
+            `Round ${a.round} [${a.strategy}] -> ${a.ok ? "PASSED" : "failed"} (${a.durationMs}ms)${a.errorSnippet ? `\n  ${a.errorSnippet}` : ""}`
+        )
+        .join("\n");
+      setTransientStep({
+        id: `repair-none-${Date.now()}`,
+        stepIndex: baseSteps.length,
+        stage: "LEAN_GATE",
+        status: "failed",
+        durationMs: data.attempts.reduce((s, a) => s + a.durationMs, 0),
+        formalOutput: `[Multi-Round Lean 4 + Mathlib Auto-Repair]\n${logText || "No live Lean kernel available."}`,
+        plainTitle: `Auto-Repair tried ${data.attempts.length} tactic(s) — human lemma needed`,
+        plainExplanation:
+          "Automated tactic search (omega, rfl, decide, simp, Mathlib ring) did not close this goal—decompose into a helper lemma.",
+        mirrorAnalogy:
+          "None of the standard keys fit—time to split the lock into two smaller pins.",
+      });
+      setActiveStepIdx(baseSteps.length);
     } catch {
-      // Dev-only /api/repair unavailable in static production host
+      setTransientStep({
+        id: `repair-err-${Date.now()}`,
+        stepIndex: baseSteps.length,
+        stage: "LEAN_GATE",
+        status: "failed",
+        durationMs: 5,
+        formalOutput:
+          "Auto-Repair could not reach `/api/repair`. Start local dev server (`npm run dev`) with Lean 4 installed.",
+        plainTitle: "Auto-Repair kernel unreachable",
+        plainExplanation:
+          "Could not reach a live Lean 4 repair endpoint from this build.",
+        mirrorAnalogy: "The repair bench isn't connected right now.",
+      });
+      setActiveStepIdx(baseSteps.length);
     } finally {
       setIsRunning(false);
     }
-  }, [activeConvexId, activeWorkspace.leanCode, local, runLoop, updateCodeMut]);
+  }, [
+    activeConvexId,
+    activeWorkspace.leanCode,
+    baseSteps.length,
+    flushDraft,
+    local,
+    runLoop,
+    updateCodeMut,
+  ]);
 
   const runAgentFleet = useCallback(async () => {
-    await local.runAgentFleet();
-  }, [local]);
+    if (!activeConvexId) {
+      await local.runAgentFleet();
+      return;
+    }
+    setIsRunning(true);
+    try {
+      const t0 = performance.now();
+      const [verifyRes, audit] = await Promise.all([
+        fetch("/api/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            leanCode: activeWorkspace.leanCode,
+            falsifierCode: activeWorkspace.falsifierCode,
+            timeoutSec: activeWorkspace.loopConfig.falsifierTimeoutSec,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        Promise.resolve(auditLeanSource(activeWorkspace.leanCode)),
+      ]);
+      const elapsed = Math.round(performance.now() - t0);
+      const simPy = simulatePythonFalsifier(activeWorkspace.falsifierCode);
+      const pyOk = verifyRes?.pythonKernel?.available
+        ? Boolean(verifyRes.pythonKernel.ok)
+        : !simPy.falsified;
+      const leanOk = verifyRes?.leanKernel?.available
+        ? Boolean(verifyRes.leanKernel.ok) && audit.passed
+        : audit.passed;
+
+      setConvexAgentFleet([
+        {
+          id: "agent-hunter",
+          name: "Agent 1 · Countermodel Hunter",
+          role: verifyRes?.pythonKernel?.available
+            ? "Python 3 <5s Falsifier"
+            : "Simulated <5s Falsifier",
+          status: pyOk ? "passed" : "killed",
+          durationMs: verifyRes?.pythonKernel?.durationMs ?? 32,
+          finding: verifyRes?.pythonKernel?.available
+            ? String(verifyRes.pythonKernel.output).split("\n")[0]
+            : simPy.witness ?? simPy.stdout,
+        },
+        {
+          id: "agent-lifter",
+          name: "Agent 2 · MDL Invariant Lifter",
+          role: "Obstruction Atlas & Quotient Scan",
+          status: "passed",
+          durationMs: Math.max(16, Math.round(elapsed * 0.2)),
+          finding: `Cleared ${obstructions.length} logged dead end(s); ${audit.theorems.length} theorem(s) scoped.`,
+        },
+        {
+          id: "agent-prover",
+          name: "Agent 3 · Lean 4 + Mathlib Prover",
+          role: verifyRes?.leanKernel?.mathlibActive
+            ? "Mathlib + Lean 4 Kernel"
+            : verifyRes?.leanKernel?.available
+              ? "Lean 4.37.1 Kernel"
+              : "Static Lean 4 Gate",
+          status: leanOk ? "passed" : "failed",
+          durationMs: verifyRes?.leanKernel?.durationMs ?? 18,
+          finding: verifyRes?.leanKernel?.available
+            ? String(verifyRes.leanKernel.output).split("\n")[0]
+            : audit.summary,
+        },
+      ]);
+    } finally {
+      setIsRunning(false);
+    }
+  }, [activeConvexId, activeWorkspace, local, obstructions.length]);
 
   if (!isConvexConnected) {
     return local;
@@ -396,7 +674,7 @@ function useConvexWorkspaceStore() {
     leanAudit,
     isRunning,
     isConvexConnected,
-    agentFleet: local.agentFleet,
+    agentFleet: convexAgentFleet,
     selectWorkspace,
     updateLeanCode,
     updateFalsifierCode,
@@ -438,6 +716,7 @@ function useLocalWorkspaceStore() {
   const selectWorkspace = useCallback((id: string) => {
     setActiveId(id);
     setActiveStepIdx(0);
+    setAgentFleet([]);
   }, []);
 
   const updateLeanCode = useCallback(
@@ -720,30 +999,22 @@ function useLocalWorkspaceStore() {
             countermodelWitness: witness,
           });
         } else {
-          const py = ws.falsifierCode;
-          if (/30031|is_prime/.test(py)) {
-            witness = "30031 = 59 × 509 (naive prime-product myth killed)";
-          } else if (/99\s*,\s*70/.test(py)) {
-            witness = "Near-miss surrogate: 99/70 (error 0.000204)";
-          } else if (/raise\s+AssertionError|assert\s+False/i.test(py)) {
-            falsified = true;
-            witness = "Micro-world assertion failure";
-          }
+          const sim = simulatePythonFalsifier(ws.falsifierCode);
+          falsified = sim.falsified;
+          witness = sim.witness;
 
           nextSteps.push({
             id: `step-${Date.now()}-1`,
             stepIndex: nextSteps.length,
             stage: "FALSIFY",
             status: falsified ? "failed" : "passed",
-            durationMs: 96,
-            formalOutput: falsified
-              ? "[Simulated Falsifier] Assertion tripped — countermodel detected."
-              : "[Simulated Falsifier] No live Python kernel connected; static check found no countermodels.",
+            durationMs: 42,
+            formalOutput: sim.stdout,
             plainTitle: falsified
               ? "Countermodel found in <5s!"
               : "Simulated falsifier check passed (connect Convex/Daytona for live sandbox)",
             plainExplanation: falsified
-              ? "The falsifier broke the conjecture on a small example before wasting Lean tactic effort."
+              ? "The falsifier broke the conjecture on a concrete small example before wasting Lean tactic effort."
               : "Running in static preview mode without a live Python/Daytona sandbox.",
             mirrorAnalogy: falsified
               ? "A small test weight cracked the bridge immediately—fix the blueprint first."
@@ -1139,9 +1410,10 @@ function useLocalWorkspaceStore() {
         Promise.resolve(auditLeanSource(ws.leanCode)),
       ]);
       const elapsed = Math.round(performance.now() - t0);
+      const simPy = simulatePythonFalsifier(ws.falsifierCode);
       const pyOk = verifyRes?.pythonKernel?.available
         ? Boolean(verifyRes.pythonKernel.ok)
-        : true;
+        : !simPy.falsified;
       const leanOk = verifyRes?.leanKernel?.available
         ? Boolean(verifyRes.leanKernel.ok) && audit.passed
         : audit.passed;
@@ -1150,12 +1422,14 @@ function useLocalWorkspaceStore() {
         {
           id: "agent-hunter",
           name: "Agent 1 · Countermodel Hunter",
-          role: "Python 3 <5s Falsifier",
+          role: verifyRes?.pythonKernel?.available
+            ? "Python 3 <5s Falsifier"
+            : "Simulated <5s Falsifier",
           status: pyOk ? "passed" : "killed",
           durationMs: verifyRes?.pythonKernel?.durationMs ?? 38,
           finding: verifyRes?.pythonKernel?.available
             ? String(verifyRes.pythonKernel.output).split("\n")[0]
-            : "0 countermodels found in micro-world check.",
+            : simPy.witness ?? simPy.stdout,
         },
         {
           id: "agent-lifter",

@@ -1,6 +1,7 @@
 "use node";
 
 import { Daytona } from "@daytonaio/sdk";
+import { simulatePythonFalsifier } from "./flowMath";
 
 export interface SandboxRunInput {
   pythonCode: string;
@@ -85,62 +86,14 @@ export async function runInDaytonaSandbox(
   }
 
   // Deterministic built-in simulator when DAYTONA_API_KEY is unset
-  const code = input.pythonCode;
   const durationMs = Math.max(18, Date.now() - startedAt + 34);
-
-  if (!code.trim()) {
-    return {
-      sandboxMode: "simulated",
-      exitCode: 0,
-      stdout:
-        "[Simulated Daytona] No Python falsifier provided — skipped micro-world countermodel check.",
-      durationMs,
-      falsified: false,
-    };
-  }
-
-  if (/30031|is_prime/.test(code)) {
-    return {
-      sandboxMode: "simulated",
-      exitCode: 0,
-      stdout:
-        "[Simulated Daytona] 2*3*5*7*11*13 + 1 = 30031, is_prime=False (59 * 509). Naive lemma falsified; exact remainder route survives.",
-      durationMs,
-      falsified: false,
-      witness: "30031 = 59 × 509 (naive prime-product claim killed)",
-    };
-  }
-
-  if (/99\s*,\s*70|a \* a == 2 \* b \* b/.test(code)) {
-    return {
-      sandboxMode: "simulated",
-      exitCode: 0,
-      stdout:
-        "[Simulated Daytona] Surrogate trap 99/70 (error 0.000204). Exact integer check: 59,700 pairs tested, 0 countermodels.",
-      durationMs,
-      falsified: false,
-      witness: "Near-miss surrogate: 99/70 (not exact)",
-    };
-  }
-
-  if (/raise\s+AssertionError|assert\s+False/i.test(code)) {
-    return {
-      sandboxMode: "simulated",
-      exitCode: 1,
-      stdout:
-        "[Simulated Daytona] FALSIFIED: assertion tripped on micro-world probe.",
-      durationMs,
-      falsified: true,
-      witness: "Micro-world assertion failure",
-    };
-  }
-
+  const sim = simulatePythonFalsifier(input.pythonCode);
   return {
     sandboxMode: "simulated",
-    exitCode: 0,
-    stdout:
-      "[Simulated Daytona] Micro-world falsifier completed in <1s: 0 countermodels found against target claim.",
+    exitCode: sim.exitCode,
+    stdout: sim.stdout.replace("[Simulated Falsifier]", "[Simulated Daytona]"),
     durationMs,
-    falsified: false,
+    falsified: sim.falsified,
+    witness: sim.witness,
   };
 }

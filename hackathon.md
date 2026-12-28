@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-25T00:15:00Z
-- **Last updated:** 2026-12-27T23:00:00Z
+- **Last updated:** 2026-12-28T02:00:00Z
 
 ## Partner evidence
 
@@ -23,8 +23,11 @@
 
 ## Log
 
-### 2026-12-25 - working tree
-Built the initial ProofLoop Studio web IDE for constructing and understanding Lean 4 proof loops across four verified starter theorems (Even/Odd Parity & Induction, Irrationality of sqrt(2), Infinitude of Primes, and Verified List Insertion Invariant) plus a custom loop builder. Added a deterministic zero-sorry/zero-admit Lean 4 gate, Obstruction Atlas trap filter, 3-pane split IDE with plain-English mirror and scrubbable loop timeline, and 10 Vitest unit tests (`src/App.tsx`, `src/components/`, `convex/lib/leanGate.ts`, `convex/lib/starters.ts`, `tests/`). Wired Convex schema and functions (`convex/schema.ts`, `convex/workspaces.ts`, `convex/loopEngine.ts`, `convex/runLoop.ts`) with Mastra (`convex/lib/mastraLoop.ts`) and Daytona (`convex/lib/daytonaRunner.ts`); Convex features: schema, tables, indexes, queries, mutations, internal mutations, actions.
+### 2026-12-25 - 171ba11
+Built the initial FlowMath web IDE for constructing and understanding Lean 4 proof loops across verified starter theorems (FLWM mod-4 showcase, Mathlib Pell/Brahmagupta, Parity & Induction, Irrationality of sqrt(2), Infinitude of Primes, and Verified List Insertion Invariant) plus a custom loop builder. Added a deterministic zero-sorry/zero-admit Lean 4 gate, Obstruction Atlas trap filter, split IDE with plain-English mirror, scrubbable loop timeline, Līlā modular clock board, and Proof Reel canvas exporter (`src/App.tsx`, `src/components/`, `convex/lib/leanGate.ts`, `convex/lib/starters.ts`, `tests/`). Wired Convex schema and functions (`convex/schema.ts`, `convex/workspaces.ts`, `convex/loopEngine.ts`, `convex/runLoop.ts`) with Mastra (`convex/lib/mastraLoop.ts`) and Daytona (`convex/lib/daytonaRunner.ts`); Convex features: schema, tables, indexes, queries, mutations, internal mutations, actions.
 
-### 2026-12-27 - working tree
-Closed all technical audit gaps before Week 2 submission: wired live Convex `useQuery`/`useMutation`/`useAction` hooks (`src/hooks/useWorkspaceStore.ts`) and added Orchestrator HTTP Actions (`convex/http.ts`: `GET /orchestrator/state`, `POST /orchestrator/run`); replaced the Mastra stub with a real 4-step `@mastra/core/workflows` workflow (`convex/lib/mastraLoop.ts`) and wired Daytona `timeoutSec` (`convex/lib/daytonaRunner.ts`); added Duolingo-style Dead-End Hunt + shareable streak card (`src/components/LilaPlayBoard.tsx`), tougher Mathlib proofs (`sophie_germain`, `cauchy_schwarz_2d`, `euler_four_square`), follow-up proof coach & 3-agent parallel fleet (`convex/lib/proofCoach.ts`), and simplified the entire UI into a calm Timeline-First layout (`src/App.tsx`, `src/components/`); verified `npm test` (15/15), `npm run build`, and `npx convex dev --once`. Convex features: realtime queries, mutations, actions, HTTP actions.
+### 2026-12-27 - 0ceba4c
+Wired live Convex `useQuery`/`useMutation`/`useAction` hooks with automatic offline local fallback (`src/hooks/useWorkspaceStore.ts`), added Orchestrator HTTP Actions (`convex/http.ts`: `GET /orchestrator/state`, `POST /orchestrator/run`), replaced the Mastra stub with a 4-step `@mastra/core/workflows` workflow (`convex/lib/mastraLoop.ts`), and wired Daytona `timeoutSec` (`convex/lib/daytonaRunner.ts`). Added Dead-End Hunt + shareable streak card (`src/components/LilaPlayBoard.tsx`), tougher Mathlib proofs (`sophie_germain`, `cauchy_schwarz_2d`, `euler_four_square`), follow-up proof coach & 3-agent parallel fleet (`convex/lib/proofCoach.ts`), and redesigned the UI into a calm Timeline-First layout (`src/App.tsx`, `src/components/`). Convex features: realtime queries, mutations, actions, HTTP actions.
+
+### 2026-12-28 - working tree
+Pre-submission reliability and security audit pass: replaced regex-only fallback falsifier with a safe arithmetic evaluator so simulated Daytona mode accurately verifies true custom claims and kills Euler's `n^2 + n + 41` at `n = 40` (`convex/lib/flowMath.ts`, `convex/lib/daytonaRunner.ts`, `src/hooks/useWorkspaceStore.ts`); added debounced editor drafts, proper workspace ordering, live Convex `runAgentFleet` & `autoRepairLean` feedback, and error handling across Convex mutations/actions (`convex/workspaces.ts`, `convex/runLoop.ts`, `src/hooks/useWorkspaceStore.ts`); added CORS preflight and strict slug/body validation to Orchestrator HTTP Actions (`convex/http.ts`); fixed false-positive local `/api/repair` when Lean is absent (`vite.config.ts`); and removed stale draft specs and hardcoded local paths (`evals/groundTruth.eval.test.ts`).

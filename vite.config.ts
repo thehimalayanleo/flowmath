@@ -87,15 +87,15 @@ function runLeanKernel(leanCode: string): LeanKernelOut {
   if (!needsMathlib && !leanBin) {
     return {
       available: false,
-      ok: true,
+      ok: false,
       mathlibActive: false,
-      exitCode: 0,
+      exitCode: -1,
       output: "Local lean binary not found.",
       durationMs: 0,
     };
   }
 
-  const dir = mkdtempSync(join(tmpdir(), "proofloop-lean-"));
+  const dir = mkdtempSync(join(tmpdir(), "flowmath-lean-"));
   const file = join(dir, "Main.lean");
   writeFileSync(file, leanCode, "utf8");
   const t0 = Date.now();
@@ -105,11 +105,11 @@ function runLeanKernel(leanCode: string): LeanKernelOut {
         ? spawnSync(lakeBin, ["env", "lean", file], {
             cwd: mathlibDir,
             encoding: "utf8",
-            timeout: 30000,
+            timeout: 60000,
           })
         : spawnSync(leanBin!, [file], {
             encoding: "utf8",
-            timeout: 15000,
+            timeout: 30000,
           });
     const combined = `${run.stdout || ""}${run.stderr || ""}`.trim();
     return {
@@ -146,7 +146,7 @@ function readJsonBody<T>(req: NodeJS.ReadableStream): Promise<T> {
 
 function localKernelVerifierPlugin(): Plugin {
   return {
-    name: "proofloop-local-kernel-verifier",
+    name: "flowmath-local-kernel-verifier",
     configureServer(server) {
       // 1. Live Lean 4 + Mathlib + Python 3 verification
       server.middlewares.use("/api/verify", async (req, res, next) => {
@@ -271,7 +271,7 @@ function localKernelVerifierPlugin(): Plugin {
           ];
 
           if (mathlibReady) {
-            strategies.push({
+            const ringStrategy = {
               name: "Mathlib: ring",
               build: () => {
                 const patched = replaceTarget(original, "ring");
@@ -279,7 +279,12 @@ function localKernelVerifierPlugin(): Plugin {
                   ? patched
                   : `import Mathlib.Tactic.Ring\n\n${patched}`;
               },
-            });
+            };
+            if (hasMathlib) {
+              strategies.unshift(ringStrategy);
+            } else {
+              strategies.push(ringStrategy);
+            }
           }
 
           let repairedCode: string | null = null;
@@ -290,14 +295,18 @@ function localKernelVerifierPlugin(): Plugin {
             const candidate = st.build();
             if (/\b(sorry|admit)\b/.test(candidate)) continue;
             const k = runLeanKernel(candidate);
+            const verified = k.available && k.ok;
             attempts.push({
               round,
               strategy: st.name,
-              ok: k.ok,
+              ok: verified,
               durationMs: k.durationMs,
-              errorSnippet: k.ok ? undefined : k.output.split("\n")[0],
+              errorSnippet: verified ? undefined : k.output.split("\n")[0],
             });
-            if (k.ok) {
+            if (!k.available) {
+              break;
+            }
+            if (verified) {
               repairedCode = candidate;
               break;
             }

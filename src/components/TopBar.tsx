@@ -21,7 +21,7 @@ interface TopBarProps {
   isConvexConnected: boolean;
   showLedger: boolean;
   onToggleLedger: () => void;
-  onCopyOrchestratorBrief: () => Promise<void>;
+  onCopyOrchestratorBrief: () => Promise<boolean>;
   onSelectWorkspace: (id: string) => void;
   onRunLoop: () => void;
   onAutoRepair: () => void;
@@ -97,6 +97,13 @@ export function TopBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedBrief, setCopiedBrief] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const status = RUN_STATUS[isRunning ? "running" : latestRun.status];
   const backendNote = [
@@ -139,10 +146,14 @@ export function TopBar({
       icon: copiedBrief ? Check : Copy,
       keepOpen: true,
       onSelect: () => {
-        void onCopyOrchestratorBrief().then(() => {
-          setCopiedBrief(true);
-          setTimeout(() => setCopiedBrief(false), 1800);
-        });
+        void onCopyOrchestratorBrief()
+          .then((ok) => {
+            if (!ok) return;
+            setCopiedBrief(true);
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+            copyTimerRef.current = setTimeout(() => setCopiedBrief(false), 1800);
+          })
+          .catch(() => {});
       },
     },
     {
@@ -159,6 +170,7 @@ export function TopBar({
       hint: "Advance the timeline one step",
       icon: SkipForward,
       onSelect: onStepNext,
+      disabled: isRunning,
     },
     {
       id: "reel",

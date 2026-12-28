@@ -1,45 +1,75 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditLeanSource, matchesObstruction } from "../convex/lib/leanGate";
 import { DEFAULT_LOOP_CONFIG, STARTER_WORKSPACES } from "../convex/lib/starters";
 import { runProofLoopPipeline } from "../convex/lib/mastraLoop";
 
-const LEAN_BIN = process.env.LEAN_BIN || "/Users/ajinkyamulay/.elan/bin/lean";
-const LAKE_BIN = process.env.LAKE_BIN || "/Users/ajinkyamulay/.elan/bin/lake";
+const HOME = homedir();
+const LEAN_BIN = process.env.LEAN_BIN || join(HOME, ".elan", "bin", "lean");
+const LAKE_BIN = process.env.LAKE_BIN || join(HOME, ".elan", "bin", "lake");
 const MATHLIB_DIR =
   process.env.MATHLIB_LAKE_DIR ||
-  "/Users/ajinkyamulay/.gemini/antigravity/scratch/icml-robustness-privacy/lean";
+  join(HOME, ".gemini", "antigravity", "scratch", "icml-robustness-privacy", "lean");
 const PYTHON_BIN = process.env.PYTHON_BIN || "python3";
 
-function runRealLean(source: string, timeoutMs = 30000) {
-  const dir = mkdtempSync(join(tmpdir(), "proofloop-eval-"));
+function runRealLean(
+  source: string,
+  timeoutMs?: number
+): Promise<{
+  ok: boolean;
+  exitCode: number;
+  stderr: string;
+  durationMs: number;
+}> {
+  const dir = mkdtempSync(join(tmpdir(), "flowmath-eval-"));
   const file = join(dir, "Check.lean");
   writeFileSync(file, source, "utf8");
   const needsMathlib = /^\s*import\s+Mathlib\b/m.test(source);
+  const resolvedTimeout = timeoutMs ?? (needsMathlib ? 150000 : 30000);
   const t0 = Date.now();
-  try {
-    const res = needsMathlib
-      ? spawnSync(LAKE_BIN, ["env", "lean", file], {
-          cwd: MATHLIB_DIR,
-          encoding: "utf8",
-          timeout: timeoutMs,
-        })
-      : spawnSync(LEAN_BIN, [file], {
-          encoding: "utf8",
-          timeout: timeoutMs,
-        });
-    return {
-      ok: res.status === 0 && !res.error,
-      exitCode: res.status ?? -1,
-      stderr: (res.stderr || res.stdout || "").trim(),
-      durationMs: Date.now() - t0,
+
+  return new Promise((resolve) => {
+    const cmd = needsMathlib ? LAKE_BIN : LEAN_BIN;
+    const args = needsMathlib ? ["env", "lean", file] : [file];
+    const child = spawn(cmd, args, {
+      cwd: needsMathlib ? MATHLIB_DIR : undefined,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, resolvedTimeout);
+
+    child.stdout.on("data", (d: Buffer) => {
+      stdout += d.toString("utf8");
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      stderr += d.toString("utf8");
+    });
+
+    const finish = (code: number | null) => {
+      clearTimeout(timer);
+      rmSync(dir, { recursive: true, force: true });
+      resolve({
+        ok: !timedOut && code === 0,
+        exitCode: timedOut ? -1 : (code ?? -1),
+        stderr: timedOut
+          ? `Timed out after ${resolvedTimeout}ms`
+          : (stderr || stdout).trim(),
+        durationMs: Date.now() - t0,
+      });
     };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+
+    child.on("error", () => finish(-1));
+    child.on("close", (code) => finish(code));
+  });
 }
 
 function runRealPython(code: string, timeoutMs = 2000) {
@@ -57,8 +87,8 @@ function runRealPython(code: string, timeoutMs = 2000) {
   };
 }
 
-describe("Ground-Truth Evals: ProofLoop Studio", () => {
-  it("Eval 1: Lean 4.37.1 kernel soundness vs static gate (10 cases, including adversarial)", () => {
+describe("Ground-Truth Evals: FlowMath", () => {
+  it("Eval 1: Lean 4.37.1 kernel soundness vs static gate (13 cases, including adversarial)", async () => {
     const leanCases = [
       ...STARTER_WORKSPACES.map((ws) => ({
         name: `starter:${ws.slug}`,
@@ -103,7 +133,7 @@ describe("Ground-Truth Evals: ProofLoop Studio", () => {
 
     for (const tc of leanCases) {
       const staticRes = auditLeanSource(tc.source);
-      const kernelRes = runRealLean(tc.source);
+      const kernelRes = await runRealLean(tc.source);
       const combinedPass = staticRes.passed && kernelRes.ok;
 
       if (staticRes.passed === tc.expectCombinedPass) staticOnlyCorrect += 1;
@@ -118,9 +148,9 @@ describe("Ground-Truth Evals: ProofLoop Studio", () => {
       `[EVAL 1] Lean Soundness — Static-Only: ${staticOnlyCorrect}/${leanCases.length} | Static + Real Lean 4.37.1 Kernel: ${combinedCorrect}/${leanCases.length}`
     );
     expect(combinedCorrect).toBe(leanCases.length);
-  }, 60000);
+  }, 360000);
 
-  it("Eval 2: Real Python <5s falsifier execution, countermodel kill, and timeout guard (6 cases)", () => {
+  it("Eval 2: Real Python <5s falsifier execution, countermodel kill, and timeout guard (9 cases)", () => {
     const pyCases = [
       ...STARTER_WORKSPACES.map((ws) => ({
         name: `starter:${ws.slug}`,

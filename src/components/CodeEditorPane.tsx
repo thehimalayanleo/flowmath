@@ -281,7 +281,7 @@ export function CodeEditorPane({
 }: CodeEditorPaneProps) {
   const [tab, setTab] = useState<EditorTab>("lean");
   const [flowInput, setFlowInput] = useState("");
-  const source = tab === "lean" ? leanCode : falsifierCode;
+  const source = (tab === "lean" ? leanCode : falsifierCode).replace(/\r\n/g, "\n");
   const lang: Lang = tab === "lean" ? "lean" : "python";
   const lines = useMemo(() => source.split("\n"), [source]);
   const lineCount = lines.length;
@@ -518,7 +518,11 @@ export function CodeEditorPane({
               {Array.from({ length: gutterRows }, (_, idx) => {
                 const diag = diagByLine.get(idx + 1);
                 return (
-                  <div key={idx} className="relative flex items-center justify-end gap-2">
+                  <div
+                    key={idx}
+                    title={diag ? `${diag.code}: ${diag.message}` : undefined}
+                    className="relative flex items-center justify-end gap-2"
+                  >
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
                         diag

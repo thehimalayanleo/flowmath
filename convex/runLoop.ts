@@ -29,9 +29,8 @@ export const executeLoop = action({
     }
 
     const sandboxMode = process.env.DAYTONA_API_KEY ? "daytona" : "simulated";
-    const orchestratorMode = process.env.OPENAI_API_KEY
-      ? "mastra-live"
-      : "mastra-local";
+    // Convex Node action runs the real `@mastra/core/workflows` engine directly.
+    const orchestratorMode = "mastra-live" as const;
 
     const runId: Id<"loopRuns"> = await ctx.runMutation(
       internal.loopEngine.startRun,
@@ -42,22 +41,33 @@ export const executeLoop = action({
       }
     );
 
-    const result = await runProofLoopPipeline({
-      title: full.workspace.title,
-      goalPlain: full.workspace.goalPlain,
-      leanCode: full.workspace.leanCode,
-      falsifierCode: full.workspace.falsifierCode,
-      loopConfig: full.workspace.loopConfig,
-      obstructions: full.obstructions.map(
-        (o: { title: string; pattern: string; witness: string; reason: string }) => ({
-          title: o.title,
-          pattern: o.pattern,
-          witness: o.witness,
-          reason: o.reason,
-        })
-      ),
-      candidateIdea: args.candidateIdea,
-    });
+    let result;
+    try {
+      result = await runProofLoopPipeline({
+        title: full.workspace.title,
+        goalPlain: full.workspace.goalPlain,
+        leanCode: full.workspace.leanCode,
+        falsifierCode: full.workspace.falsifierCode,
+        loopConfig: full.workspace.loopConfig,
+        obstructions: full.obstructions.map(
+          (o: { title: string; pattern: string; witness: string; reason: string }) => ({
+            title: o.title,
+            pattern: o.pattern,
+            witness: o.witness,
+            reason: o.reason,
+          })
+        ),
+        candidateIdea: args.candidateIdea,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await ctx.runMutation(internal.loopEngine.completeRun, {
+        runId,
+        status: "failed",
+        summary: `Loop execution error: ${msg}`,
+      });
+      throw err;
+    }
 
     for (const step of result.steps) {
       await ctx.runMutation(internal.loopEngine.recordStep, {
@@ -87,6 +97,17 @@ export const executeLoop = action({
       workspaceId: args.workspaceId,
       status: result.claimStatus,
     });
+
+    if (result.sandboxResult.falsified && result.sandboxResult.witness) {
+      await ctx.runMutation(api.workspaces.addObstruction, {
+        workspaceId: args.workspaceId,
+        title: `Auto-killed: ${result.sandboxResult.witness.slice(0, 60)}`,
+        pattern: result.sandboxResult.witness,
+        witness: result.sandboxResult.witness,
+        reason:
+          "Captured automatically by the <5s falsifier so future loops skip this dead end.",
+      });
+    }
 
     return {
       runId,

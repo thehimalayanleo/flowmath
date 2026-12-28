@@ -52,7 +52,10 @@ export function NewLoopModal({ open, onClose, onCreate }: NewLoopModalProps) {
     e.preventDefault();
     onCreate({ title, domain, goalPlain, leanCode, falsifierCode });
     setTitle("");
+    setDomain("Algebra & Induction");
     setGoalPlain("");
+    setLeanCode(DEFAULT_LEAN);
+    setFalsifierCode(DEFAULT_FALSIFIER);
     onClose();
   };
 
