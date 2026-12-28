@@ -6,7 +6,7 @@
 - **Live app:** https://www.ajinkyamulay.com/flowmath/
 - **Repo:** https://github.com/thehimalayanleo/flowmath
 - **Frontend:** https://www.ajinkyamulay.com/flowmath/ (GitHub Pages)
-- **Convex deployment:** not deployed
+- **Convex deployment:** https://tame-reindeer-195.convex.cloud (HTTP Actions: https://tame-reindeer-195.convex.site)
 - **Components:** none
 - **Partner stack:** convex, daytona, mastra
 - **Convex features:** schema, tables, indexes, queries, mutations, internal mutations, actions, HTTP actions, realtime queries
